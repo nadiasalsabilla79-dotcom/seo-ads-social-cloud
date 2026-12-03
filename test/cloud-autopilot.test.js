@@ -128,8 +128,9 @@ test("HTTP control plane /healthz v2.1.0, /llms.txt, /robots.txt, /api/conversio
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "2.1.0");
+    assert.equal(hBody.version, "3.0.0");
     assert.equal(hBody.scheduledJobs, 7);
+    assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
 
     const [robRes, llmsRes, smRes, homeRes] = await Promise.all([
       fetch(`${base}/robots.txt`),

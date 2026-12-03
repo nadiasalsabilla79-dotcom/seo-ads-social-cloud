@@ -46,12 +46,13 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "2.1.0",
+      version: "3.0.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       llmStandard: config.claudeModel,
       database: dbState.mode,
       timezone: config.cronTimezone,
+      brandsConfigured: config.brands.map((b) => b.domain),
       scheduledJobs: scheduler.jobs.length,
       timestamp: new Date().toISOString(),
     });
@@ -70,7 +71,7 @@ export async function createApp(customEnv = process.env) {
         "Allow: /",
         "User-agent: PerplexityBot",
         "Allow: /",
-        `Sitemap: ${config.targetDomain}/sitemap.xml`,
+        `Sitemap: ${config.selfPublicUrl}/sitemap.xml`,
       ].join("\n")
     );
   });
@@ -78,10 +79,10 @@ export async function createApp(customEnv = process.env) {
   app.get("/llms.txt", (_req, res) => {
     res.type("text/plain").send(
       `# Cloud SEO, Social Media & Paid Ads Autopilot\n` +
-        `> 100% Railway Cloud automation engine unifying Technical SEO/GEO, 8-pillar Social Media publishing, and Meta/Google/TikTok ROAS Guardrails.\n\n` +
-        `- Health: ${config.targetDomain}/healthz\n` +
-        `- Algorithm Cheat Matrix: ${config.targetDomain}/api/cheat-matrix\n` +
-        `- Bundled Workflows: ${config.targetDomain}/api/workflows\n`
+        `> 100% Railway Cloud automation engine managing muse.deepocean.studio and daftarmitra.co.\n\n` +
+        `- Health: ${config.selfPublicUrl}/healthz\n` +
+        `- Brands: ${config.brands.map((b) => b.url).join(", ")}\n` +
+        `- Algorithm Cheat Matrix: ${config.selfPublicUrl}/api/cheat-matrix\n`
     );
   });
 
@@ -90,7 +91,7 @@ export async function createApp(customEnv = process.env) {
     res.type("application/xml").send(
       `<?xml version="1.0" encoding="UTF-8"?>` +
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
-        `<url><loc>${config.targetDomain}/</loc><lastmod>${now}</lastmod><priority>1.0</priority></url>` +
+        `<url><loc>${config.selfPublicUrl}/</loc><lastmod>${now}</lastmod><priority>1.0</priority></url>` +
         `</urlset>`
     );
   });
@@ -164,15 +165,35 @@ export async function createApp(customEnv = process.env) {
       probeService("adclaw", `${config.adclawPublicUrl}/api/diagnostics/health`),
       probeService("serpbear", config.serpbearPublicUrl),
       probeService("openserp", `${config.openserpPublicUrl}/mega/engines`),
+      probeService("searxng", `${config.searxngUrl}/healthz`),
+      probeService("crawl4ai", `https://crawl4ai-production-295e66a1.up.railway.app/health`),
+      probeService("umami", config.umamiPublicUrl || "https://umami-production-88859f12.up.railway.app/api/heartbeat"),
     ]);
     const recent = await store.recentSummary();
     res.json({
       ok: true,
+      brands: config.brands,
       clusterServices: probes,
       schedules: scheduler.status(),
       workflowsBundled: listBundledWorkflows().length,
       recent,
     });
+  });
+
+  app.post("/api/seo/audit-all", requireTokenIfConfigured, async (_req, res) => {
+    try {
+      const results = [];
+      for (const brand of config.brands) {
+        const out = await runLiveSeoCycle(config, store, {
+          targetUrl: brand.url,
+          keyword: brand.keywords[0],
+        });
+        results.push(out);
+      }
+      res.json({ ok: true, count: results.length, results });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   app.get("/api/workflows", (_req, res) => {

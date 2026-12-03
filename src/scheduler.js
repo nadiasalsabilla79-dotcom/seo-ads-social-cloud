@@ -17,44 +17,57 @@ export class CloudAutopilotScheduler {
     }
     const tz = this.config.cronTimezone || "Asia/Jakarta";
 
+    const runMultiBrandSocial = async (slotIndex, slotName) => {
+      for (const brand of this.config.brands) {
+        const kw = brand.keywords[slotIndex % brand.keywords.length];
+        await runSocialCadenceSlot(
+          { ...this.config, targetDomain: brand.url, primaryKeywords: brand.keywords },
+          this.store,
+          { slotIndex, slotName: `${brand.slug}_${slotName}`, keyword: kw }
+        );
+      }
+    };
+
     const definitions = [
       {
         id: "daily_seo_audit_and_serp_sync",
-        label: "Daily Technical SEO Audit + OpenSERP Keyword Rank Sync",
+        label: "Multi-Domain SEO + Browserless SPA Parity + Dual-SERP Sync (muse.deepocean.studio & daftarmitra.co)",
         cron: "30 5 * * *",
         handler: async () => {
-          for (const kw of this.config.primaryKeywords.slice(0, 3)) {
-            await runLiveSeoCycle(this.config, this.store, { keyword: kw });
+          for (const brand of this.config.brands) {
+            for (const kw of brand.keywords.slice(0, 2)) {
+              await runLiveSeoCycle(this.config, this.store, { targetUrl: brand.url, keyword: kw });
+            }
           }
         },
       },
       {
         id: "social_slot_morning",
-        label: "Social Media Cadence Slot #1 (07:07 WIB)",
+        label: "Dual-Brand Social Cadence Slot #1 (07:07 WIB)",
         cron: "7 7 * * *",
-        handler: () => runSocialCadenceSlot(this.config, this.store, { slotIndex: 0, slotName: "07:07_WIB" }),
+        handler: () => runMultiBrandSocial(0, "07:07_WIB"),
       },
       {
         id: "social_slot_midday",
-        label: "Social Media Cadence Slot #2 (12:07 WIB)",
+        label: "Dual-Brand Social Cadence Slot #2 (12:07 WIB)",
         cron: "7 12 * * *",
-        handler: () => runSocialCadenceSlot(this.config, this.store, { slotIndex: 1, slotName: "12:07_WIB" }),
+        handler: () => runMultiBrandSocial(1, "12:07_WIB"),
       },
       {
         id: "social_slot_evening",
-        label: "Social Media Cadence Slot #3 (18:07 WIB)",
+        label: "Dual-Brand Social Cadence Slot #3 (18:07 WIB)",
         cron: "7 18 * * *",
-        handler: () => runSocialCadenceSlot(this.config, this.store, { slotIndex: 2, slotName: "18:07_WIB" }),
+        handler: () => runMultiBrandSocial(2, "18:07_WIB"),
       },
       {
         id: "social_slot_prime",
-        label: "Social Media Cadence Slot #4 (21:07 WIB)",
+        label: "Dual-Brand Social Cadence Slot #4 (21:07 WIB)",
         cron: "7 21 * * *",
-        handler: () => runSocialCadenceSlot(this.config, this.store, { slotIndex: 3, slotName: "21:07_WIB" }),
+        handler: () => runMultiBrandSocial(3, "21:07_WIB"),
       },
       {
         id: "paid_ads_roas_guardrail",
-        label: "Paid Ads ROAS/CPA & Fatigue Guardrail (08:30, 14:30, 20:30 WIB)",
+        label: "Paid Ads ROAS/CPA & 24h Cooldown Guardrail (08:30, 14:30, 20:30 WIB)",
         cron: "30 8,14,20 * * *",
         handler: () => runPaidAdsOptimizationCycle(this.config, this.store),
       },
@@ -64,14 +77,11 @@ export class CloudAutopilotScheduler {
         cron: "0 23 * * *",
         handler: async () => {
           const summary = await this.store.recentSummary();
-          const topSeo = summary.seoBriefs?.[0] || null;
-          const topAds = summary.adsLogs?.[0] || null;
           await this.store.recordSelfLearningDirective({
             synthesizedAt: new Date().toISOString(),
-            latestSeoScore: topSeo?.seo_score ?? null,
-            latestKeyword: topSeo?.keyword ?? this.config.primaryKeywords[0],
-            latestAdsSummary: topAds?.decision_payload?.summary ?? null,
-            nextDayDirective: "Prioritaskan keyword high-intent organik ke hook Slide 1 & tahan scaling AdSet dalam cooldown 24 jam.",
+            brandsTracked: this.config.brands.map((b) => b.domain),
+            latestSeoBriefs: (summary.seoBriefs || []).slice(0, 2).map((s) => ({ domain: s.domain, score: s.seo_score })),
+            nextDayDirective: "Sinkronkan keyword pemenang DeepOcean Muse & DaftarMitra ID ke Slide 1 Carousel dan tahan scaling AdSet dalam cooldown 24 jam.",
           });
         },
       },

@@ -18,9 +18,9 @@ export function analyzeHtmlSeo(html, targetUrl, latencyMs = 0, extras = {}) {
   }
 
   const descMatch =
-    html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) ||
-    html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i);
-  const metaDescription = descMatch ? descMatch[1].trim() : "";
+    html.match(/<meta[^>]+name=["']description["'][\s\S]*?content=["']([^"']*)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']*)["'][\s\S]*?name=["']description["']/i);
+  const metaDescription = descMatch ? descMatch[1].replace(/\s+/g, " ").trim() : "";
   if (!metaDescription) {
     score -= 16;
     issues.push("Missing <meta name='description'>");
@@ -34,17 +34,16 @@ export function analyzeHtmlSeo(html, targetUrl, latencyMs = 0, extras = {}) {
   const h1Matches = html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) || [];
   if (h1Matches.length === 0) {
     score -= 14;
-    issues.push("Missing primary <h1> heading");
+    issues.push("Missing primary <h1> in raw HTML (invisible to non-JS AI crawlers)");
   } else if (h1Matches.length > 1) {
     score -= 5;
     issues.push(`Multiple <h1> headings (${h1Matches.length}); keep 1 semantic H1`);
   } else {
-    passed.push("Single semantic <h1> heading");
+    passed.push("Single semantic <h1> heading in raw HTML");
   }
 
-  // Answer-Engine Optimization (AEO / AI Overviews): Question H2s
   const h2Matches = html.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi) || [];
-  const questionH2Count = h2Matches.filter((h) => /\?|(\b(apa|bagaimana|mengapa|berapa|kapan|what|how|why)\b)/i.test(h)).length;
+  const questionH2Count = h2Matches.filter((h) => /\?|(\b(apa|bagaimana|mengapa|berapa|kapan|syarat|cara|what|how|why)\b)/i.test(h)).length;
 
   const hasCanonical = /<link[^>]+rel=["']canonical["']/i.test(html);
   if (!hasCanonical) {
@@ -116,6 +115,7 @@ export function analyzeHtmlSeo(html, targetUrl, latencyMs = 0, extras = {}) {
     hasRobotsTxt: extras.hasRobotsTxt ?? null,
     hasSitemapXml: extras.hasSitemapXml ?? null,
     hasLlmsTxt: extras.hasLlmsTxt ?? false,
+    spaRenderingParity: extras.spaRenderingParity ?? null,
     aiCrawlers,
     issues,
     passed,
@@ -124,7 +124,8 @@ export function analyzeHtmlSeo(html, targetUrl, latencyMs = 0, extras = {}) {
 
 export async function runLiveSeoCycle(config, store, options = {}) {
   const targetUrl = options.targetUrl || config.targetDomain;
-  const keyword = options.keyword || config.primaryKeywords[0] || "digital marketing indonesia";
+  const matchedBrand = config.brands?.find((b) => targetUrl.includes(b.domain));
+  const keyword = options.keyword || matchedBrand?.keywords?.[0] || config.primaryKeywords[0] || "digital marketing indonesia";
 
   let audit;
   const t0 = Date.now();
@@ -132,7 +133,7 @@ export async function runLiveSeoCycle(config, store, options = {}) {
     const origin = new URL(targetUrl).origin;
     const [pageRes, robotsRes, sitemapRes, llmsRes] = await Promise.allSettled([
       fetch(targetUrl, {
-        headers: { "User-Agent": "CloudSEOAutopilot/2.0" },
+        headers: { "User-Agent": "CloudSEOAutopilot/3.0" },
         signal: AbortSignal.timeout(12000),
       }),
       fetch(`${origin}/robots.txt`, { signal: AbortSignal.timeout(6000) }),
@@ -145,12 +146,58 @@ export async function runLiveSeoCycle(config, store, options = {}) {
       robotsRes.status === "fulfilled" && robotsRes.value.ok ? await robotsRes.value.text() : "";
 
     if (pageRes.status === "fulfilled" && pageRes.value.ok) {
-      const html = await pageRes.value.text();
-      audit = analyzeHtmlSeo(html, targetUrl, latencyMs, {
+      const rawHtml = await pageRes.value.text();
+      const rawH1Count = (rawHtml.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) || []).length;
+
+      // Semrush Module 4: Headless Chromium SPA Rendering Parity Check via Railway Browserless v2
+      let spaRenderingParity = {
+        checkedWithBrowserless: false,
+        rawHtmlBytes: rawHtml.length,
+        rawH1Count,
+      };
+      if ((rawH1Count === 0 || rawHtml.length < 3000) && config.browserlessUrl && config.browserlessToken) {
+        try {
+          const blRes = await fetch(
+            `${config.browserlessUrl}/content?token=${encodeURIComponent(config.browserlessToken)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ url: targetUrl, gotoOptions: { waitUntil: "networkidle2", timeout: 12000 } }),
+              signal: AbortSignal.timeout(15000),
+            }
+          );
+          if (blRes.ok) {
+            const renderedDom = await blRes.text();
+            const renderedH1s = (renderedDom.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi) || []).map((h) =>
+              h.replace(/<[^>]+>/g, "").trim()
+            );
+            const renderedH2Count = (renderedDom.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/gi) || []).length;
+            spaRenderingParity = {
+              checkedWithBrowserless: true,
+              isClientRenderedSpa: rawH1Count === 0 && renderedH1s.length > 0,
+              rawHtmlBytes: rawHtml.length,
+              renderedDomBytes: renderedDom.length,
+              rawH1Count,
+              renderedH1Count: renderedH1s.length,
+              renderedH1Sample: renderedH1s.slice(0, 2),
+              renderedH2Count,
+              aiCrawlerBlindspot:
+                rawH1Count === 0 && renderedH1s.length > 0
+                  ? "Konten utama hanya muncul setelah eksekusi JS (SPA) — GPTBot/ClaudeBot/PerplexityBot tidak mengeksekusi JS; tambahkan SSR/prerender."
+                  : null,
+            };
+          }
+        } catch (err) {
+          spaRenderingParity.note = `Browserless check skipped: ${err.message}`;
+        }
+      }
+
+      audit = analyzeHtmlSeo(rawHtml, targetUrl, latencyMs, {
         hasRobotsTxt: robotsRes.status === "fulfilled" ? robotsRes.value.ok : false,
         robotsTxtBody,
         hasSitemapXml: sitemapRes.status === "fulfilled" ? sitemapRes.value.ok : false,
         hasLlmsTxt: llmsRes.status === "fulfilled" ? llmsRes.value.ok : false,
+        spaRenderingParity,
       });
     } else {
       const reason =
@@ -173,43 +220,72 @@ export async function runLiveSeoCycle(config, store, options = {}) {
     };
   }
 
-  // Query live Railway OpenSERP v2.1 cluster service
-  let serpData = { engine: "openserp_v2.1", keyword, rankPosition: null, competitorAds: [], topResults: [], intentAnalysis: null };
+  // Dual-SERP Mesh: OpenSERP v2.1 (Ads + Organic) + SearXNG 70-Engine Aggregator
+  let serpData = {
+    engine: "dual_openserp_searxng",
+    keyword,
+    rankPosition: null,
+    competitorAds: [],
+    topResults: [],
+    intentAnalysis: null,
+  };
   try {
-    const serpEndpoint = `${config.openserpUrl}/duckduckgo/search?text=${encodeURIComponent(keyword)}&limit=10`;
-    const sRes = await fetch(serpEndpoint, { signal: AbortSignal.timeout(15000) });
-    if (sRes.ok) {
-      const raw = await sRes.json();
-      const allItems = Array.isArray(raw?.results) ? raw.results : Array.isArray(raw) ? raw : [];
-      const organicItems = allItems.filter((r) => r.type !== "ad");
-      const adItems = allItems.filter((r) => r.type === "ad");
-      const host = new URL(targetUrl).hostname.replace(/^www\./, "");
-      const idx = organicItems.findIndex((item) => String(item.url || "").includes(host));
-      const topResults = organicItems.slice(0, 5).map((item, i) => ({
-        rank: item.rank || i + 1,
-        title: item.title || "",
-        url: item.url || "",
-        snippet: item.snippet || "",
-      }));
-      const competitorAds = adItems.slice(0, 3).map((ad) => ({
-        title: ad.title || "",
-        snippet: ad.snippet || "",
-        domain: ad.domain || "",
-      }));
+    const [openRes, searxRes] = await Promise.allSettled([
+      fetch(`${config.openserpUrl}/duckduckgo/search?text=${encodeURIComponent(keyword)}&limit=10`, {
+        signal: AbortSignal.timeout(12000),
+      }),
+      config.searxngUrl
+        ? fetch(`${config.searxngUrl}/search?q=${encodeURIComponent(keyword)}&format=json&language=id-ID`, {
+            signal: AbortSignal.timeout(8000),
+          })
+        : Promise.reject(new Error("no_searxng")),
+    ]);
 
-      serpData = {
-        engine: "openserp_v2.1",
-        keyword,
-        rankPosition: idx >= 0 ? idx + 1 : null,
-        competitorAds,
-        topResults,
-        intentAnalysis: classifySerpIntentAndGaps(keyword, topResults, competitorAds),
-      };
-    } else {
-      serpData.note = `OpenSERP responded HTTP ${sRes.status}`;
+    const mergedOrganic = [];
+    const seenUrls = new Set();
+    let adItems = [];
+
+    if (openRes.status === "fulfilled" && openRes.value.ok) {
+      const raw = await openRes.value.json();
+      const allItems = Array.isArray(raw?.results) ? raw.results : [];
+      adItems = allItems.filter((r) => r.type === "ad");
+      for (const r of allItems.filter((x) => x.type !== "ad")) {
+        if (r.url && !seenUrls.has(r.url)) {
+          seenUrls.add(r.url);
+          mergedOrganic.push({ title: r.title || "", url: r.url, snippet: r.snippet || "", source: "openserp" });
+        }
+      }
     }
+
+    if (searxRes.status === "fulfilled" && searxRes.value.ok) {
+      const sRaw = await searxRes.value.json();
+      for (const r of (sRaw?.results || []).slice(0, 10)) {
+        if (r.url && !seenUrls.has(r.url)) {
+          seenUrls.add(r.url);
+          mergedOrganic.push({ title: r.title || "", url: r.url, snippet: r.content || "", source: "searxng" });
+        }
+      }
+    }
+
+    const host = new URL(targetUrl).hostname.replace(/^www\./, "");
+    const idx = mergedOrganic.findIndex((item) => String(item.url || "").includes(host));
+    const topResults = mergedOrganic.slice(0, 6).map((item, i) => ({ rank: i + 1, ...item }));
+    const competitorAds = adItems.slice(0, 3).map((ad) => ({
+      title: ad.title || "",
+      snippet: ad.snippet || "",
+      domain: ad.domain || "",
+    }));
+
+    serpData = {
+      engine: "dual_openserp_searxng",
+      keyword,
+      rankPosition: idx >= 0 ? idx + 1 : null,
+      competitorAds,
+      topResults,
+      intentAnalysis: classifySerpIntentAndGaps(keyword, topResults, competitorAds),
+    };
   } catch (err) {
-    serpData.note = `OpenSERP query skipped: ${err.message}`;
+    serpData.note = `Dual-SERP query warning: ${err.message}`;
   }
 
   let serpbearSync = { triggered: false };
@@ -239,6 +315,7 @@ export async function runLiveSeoCycle(config, store, options = {}) {
   }
 
   const payload = {
+    brand: matchedBrand?.name || targetUrl,
     audit,
     serpData,
     serpbearSync,
@@ -259,6 +336,9 @@ export async function runLiveSeoCycle(config, store, options = {}) {
 
 function buildSeoAdsAlignment(audit, serpData) {
   const actions = [];
+  if (audit.spaRenderingParity?.aiCrawlerBlindspot) {
+    actions.push(`CRITICAL SPA PARITY: ${audit.spaRenderingParity.aiCrawlerBlindspot}`);
+  }
   if (audit.issues?.length) {
     actions.push(...audit.issues.slice(0, 3).map((issue) => `Fix On-Page/GEO: ${issue}`));
   }
@@ -270,16 +350,7 @@ function buildSeoAdsAlignment(audit, serpData) {
   }
   if (serpData.competitorAds?.length > 0) {
     actions.push(
-      `Competitor Ad Copy Hijack: ${serpData.competitorAds.length} iklan aktif terdeteksi — adopsi value-prop terkuat kompetitor ke meta title organik untuk merebut klik gratis.`
-    );
-  }
-  if (serpData.rankPosition && serpData.rankPosition >= 4 && serpData.rankPosition <= 15) {
-    actions.push(
-      `Striking-Distance Sniper (Rank #${serpData.rankPosition}): suntikkan bracket data 2026 di <title> + 3 internal link exact-anchor untuk lompat ke Top 3.`
-    );
-  } else if (serpData.rankPosition && serpData.rankPosition <= 3) {
-    actions.push(
-      `Rank #${serpData.rankPosition} organik terkunci — pangkas bid CPC keyword brand/exact 20% dan geser budget iklan ke keyword kompetitor.`
+      `Competitor Ad Copy Hijack: ${serpData.competitorAds.length} iklan aktif terdeteksi — adopsi value-prop terkuat kompetitor ke meta title organik.`
     );
   }
   return actions;
@@ -287,8 +358,8 @@ function buildSeoAdsAlignment(audit, serpData) {
 
 export function generateDropInSeoSnippets(targetUrl, keyword) {
   const cleanKw = String(keyword || "Otomasi SEO & Iklan").trim();
-  const title550px = `${cleanKw.slice(0, 34)} — Sistem Cloud Otomatis 2026`.slice(0, 58);
-  const meta135 = `Solusi ${cleanKw.toLowerCase()} berbasis cloud 24/7 untuk menaikkan ranking organik, CTR sosial, dan ROAS iklan terukur.`.slice(0, 134);
+  const title550px = `${cleanKw.slice(0, 34)} — Resmi & Siap Pakai`.slice(0, 58);
+  const meta135 = `Layanan ${cleanKw.toLowerCase()} cepat, resmi, dan otomatis 24/7 dengan proses instan dan dukungan penuh di Indonesia.`.slice(0, 134);
 
   return {
     titleTag: `<title>${title550px}</title>`,
@@ -300,14 +371,14 @@ export function generateDropInSeoSnippets(targetUrl, keyword) {
       mainEntity: [
         {
           "@type": "Question",
-          name: `Bagaimana cara mengoptimalkan ${cleanKw} secara otomatis?`,
+          name: `Bagaimana cara layanan ${cleanKw} bekerja?`,
           acceptedAnswer: {
             "@type": "Answer",
-            text: `Gunakan audit teknis SEO harian, sinkronisasi SERP real-time, konten 2-slide tanpa penalti link keluar, dan guardrail ROAS dengan batas scaling maksimal 15% per 24 jam.`,
+            text: `Pendaftaran dan pemrosesan ${cleanKw} dilakukan secara online otomatis 24/7 melalui ${targetUrl} dengan verifikasi cepat.`,
           },
         },
       ],
     },
-    llmsTxt: `# ${targetUrl}\n> Sistem otomasi cloud untuk ${cleanKw}: SEO organik, konten sosial media, dan optimasi ROAS iklan.\n\n## Core Endpoints\n- ${targetUrl}/api/status\n- ${targetUrl}/api/cheat-matrix\n`,
+    llmsTxt: `# ${targetUrl}\n> Portal resmi untuk ${cleanKw}.\n`,
   };
 }

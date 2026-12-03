@@ -6,10 +6,10 @@ export function renderDashboardHtml(config) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cloud SEO, Social &amp; Paid Ads Autopilot Hub 2026</title>
   <meta name="description" content="Platform cloud otomatis 24/7 untuk audit SEO/GEO, penjadwalan konten sosial media, dan optimasi ROAS iklan di Railway." />
-  <link rel="canonical" href="${config.targetDomain}" />
+  <link rel="canonical" href="${config.selfPublicUrl}" />
   <meta property="og:title" content="Cloud SEO, Social &amp; Paid Ads Autopilot Hub 2026" />
-  <meta property="og:description" content="100% Cloud Automation Control Plane untuk SEO, Sosial Media, dan Paid Ads Guardrail." />
-  <meta property="og:image" content="${config.targetDomain}/og-banner.svg" />
+  <meta property="og:description" content="100% Cloud Automation Control Plane untuk muse.deepocean.studio &amp; daftarmitra.co." />
+  <meta property="og:image" content="${config.selfPublicUrl}/og-banner.svg" />
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Bagaimana cara kerja otomasi SEO dan Paid Ads di Cloud Autopilot?","acceptedAnswer":{"@type":"Answer","text":"Sistem mengaudit SEO & 12 AI crawler setiap 05:30 WIB, mempublikasikan 8 pilar konten sosial tanpa penalti link, dan menjaga ROAS iklan dengan cooldown scaling 24 jam."}}]}</script>
   <style>
     :root {
@@ -74,9 +74,9 @@ export function renderDashboardHtml(config) {
   <div class="wrap">
     <header>
       <div>
-        <span class="badge">100% RAILWAY CLOUD • ZERO LOCAL DEPENDENCY • CLAUDE OPUS 4.6</span>
-        <h1>SEO, Social Media &amp; Paid Ads Autopilot Hub</h1>
-        <p class="sub">Timezone: ${config.cronTimezone} • Target: ${config.targetDomain}</p>
+        <span class="badge">100% RAILWAY CLOUD • 10-SERVICE API MESH • CLAUDE OPUS 4.6</span>
+        <h1>SEO, Social Media &amp; Paid Ads Autopilot Hub (v3.0)</h1>
+        <p class="sub">Timezone: ${config.cronTimezone} • Active Brands: ${config.brands.map((b) => b.domain).join(" + ")}</p>
       </div>
       <div>
         <button onclick="refreshStatus()">Refresh Live Cluster</button>
