@@ -1,0 +1,242 @@
+{
+  "name": "Optimize Paid Ads ROAS, CPA & Creative Fatigue Guardrail",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8,14,20 * * *"
+            }
+          ]
+        }
+      },
+      "id": "ads-sched-01",
+      "name": "Schedule Paid Ads Pacing (08:30, 14:30, 20:30 WIB)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ads-guardrail",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "ads-webhook-01",
+      "name": "Receive Ads Guardrail Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 440]
+    },
+    {
+      "parameters": {
+        "graphApiVersion": "v25.0",
+        "node": "={{ $json.adAccountId || 'act_0000000000' }}",
+        "edge": "insights",
+        "options": {
+          "fields": {
+            "field": [
+              { "name": "campaign_name" },
+              { "name": "adset_id" },
+              { "name": "adset_name" },
+              { "name": "spend" },
+              { "name": "impressions" },
+              { "name": "clicks" },
+              { "name": "ctr" },
+              { "name": "cpc" },
+              { "name": "frequency" },
+              { "name": "actions" },
+              { "name": "purchase_roas" }
+            ]
+          }
+        }
+      },
+      "id": "ads-meta-01",
+      "name": "Fetch Meta Marketing API v25.0 Ad Insights",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [500, 340],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = Array.isArray($input.first()?.json?.data) ? $input.first().json.data : [$input.first()?.json || {}];\nconst evaluated = rows.map((r) => {\n  const spend = Number(r.spend || 0);\n  const ctr = Number(r.ctr || 0);\n  const freq = Number(r.frequency || 0);\n  const roasArr = Array.isArray(r.purchase_roas) ? r.purchase_roas : [];\n  const roas = Number(roasArr[0]?.value || r.roas || 0);\n  let action = 'HOLD';\n  if (spend >= 15 && roas < 1.2) action = 'PAUSE_BLEEDING_ADSET';\n  else if (freq >= 3.2 && ctr < 0.9) action = 'REFRESH_FATIGUED_CREATIVE';\n  else if (spend >= 20 && roas >= 2.8) action = 'SCALE_BUDGET_PLUS_15PCT';\n  return { ...r, computedRoas: roas, guardrailAction: action };\n});\nreturn [{ json: { evaluatedCount: evaluated.length, campaigns: evaluated } }];"
+      },
+      "id": "ads-eval-01",
+      "name": "Evaluate ROAS, CPA & Creative Fatigue Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 280]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Evaluate these live paid ad set telemetry metrics and output concrete budget pacing actions plus 3 replacement high-CTR ad hooks (Indonesian/English) for any fatigued or underperforming ad sets:\\n' + JSON.stringify($json).slice(0, 6500) }}",
+        "options": {
+          "systemMessage": "You are a Principal Paid Acquisition & Performance Ads Engineer (Meta Ads v25.0, Google Ads, TikTok Ads). Return strict JSON: { summary, actions: [{ adsetId, decision, budgetDeltaPct, reason }], freshAdCreatives: [{ angle, primaryText, headline, cta, landingKeywordMatch }] }. Never use buzzwords or fallback filler.",
+          "needsFallback": false
+        }
+      },
+      "id": "ads-agent-01",
+      "name": "Generate Paid Ads Optimization & Fresh Hooks",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1040, 280],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-opus-4-6",
+          "cachedResultName": "claude-opus-4-6"
+        },
+        "options": {
+          "timeout": 180000,
+          "maxRetries": 2
+        }
+      },
+      "id": "ads-opus-01",
+      "name": "Claude Opus 4.6 Paid Ads Director",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [1040, 500],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO paid_ads_optimization_log (decision_payload, created_at) VALUES ($1::jsonb, NOW()) RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "ads-pg-01",
+      "name": "Persist Ads Optimization to Cloud Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1340, 280],
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Railway Cloud Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Paid Ads Guardrail error: ' + ($json.error?.message || JSON.stringify($json)) }}"
+      },
+      "id": "ads-err-01",
+      "name": "Stop on Ads API Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1040, 680]
+    }
+  ],
+  "connections": {
+    "Schedule Paid Ads Pacing (08:30, 14:30, 20:30 WIB)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Meta Marketing API v25.0 Ad Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive Ads Guardrail Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fetch Meta Marketing API v25.0 Ad Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Meta Marketing API v25.0 Ad Insights": {
+      "main": [
+        [
+          {
+            "node": "Evaluate ROAS, CPA & Creative Fatigue Rules",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop on Ads API Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate ROAS, CPA & Creative Fatigue Rules": {
+      "main": [
+        [
+          {
+            "node": "Generate Paid Ads Optimization & Fresh Hooks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Opus 4.6 Paid Ads Director": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Paid Ads Optimization & Fresh Hooks",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Paid Ads Optimization & Fresh Hooks": {
+      "main": [
+        [
+          {
+            "node": "Persist Ads Optimization to Cloud Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop on Ads API Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

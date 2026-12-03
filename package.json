@@ -1,0 +1,20 @@
+{
+  "name": "seo-ads-social-cloud",
+  "version": "1.0.0",
+  "description": "100% Cloud SEO, Social Media & Paid Ads Automation Engine for Railway + n8n + OpenSERP + SerpBear + AdClaw",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/cloud-autopilot.test.js"
+  },
+  "dependencies": {
+    "croner": "^9.0.0",
+    "express": "^4.21.2",
+    "pg": "^8.13.3",
+    "zod": "^3.24.2"
+  }
+}

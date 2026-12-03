@@ -1,0 +1,213 @@
+{
+  "name": "Ingest Meta Graph Insights & Evolve SEO-Ads Directives",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 23 * * *"
+            }
+          ]
+        }
+      },
+      "id": "loop-sched-01",
+      "name": "Schedule Nightly Insights Loop (23:00 WIB)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "graphApiVersion": "v25.0",
+        "node": "={{ $json.pageId || 'me' }}",
+        "edge": "posts",
+        "options": {
+          "fields": {
+            "field": [
+              { "name": "id" },
+              { "name": "message" },
+              { "name": "created_time" },
+              { "name": "shares" },
+              { "name": "reactions.summary(true)" },
+              { "name": "comments.summary(true)" }
+            ]
+          }
+        }
+      },
+      "id": "loop-fb-01",
+      "name": "Fetch Live Facebook Page Posts & Metrics",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [480, 300],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const posts = Array.isArray($input.first()?.json?.data) ? $input.first().json.data : [];\nconst scored = posts.map((p) => {\n  const reactions = Number(p.reactions?.summary?.total_count || 0);\n  const comments = Number(p.comments?.summary?.total_count || 0);\n  const shares = Number(p.shares?.count || 0);\n  const engagementScore = reactions + (comments * 4) + (shares * 8);\n  return {\n    id: p.id,\n    created_time: p.created_time,\n    excerpt: String(p.message || '').slice(0, 220),\n    reactions,\n    comments,\n    shares,\n    engagementScore\n  };\n}).sort((a, b) => b.engagementScore - a.engagementScore).slice(0, 10);\nreturn [{ json: { topPosts: scored } }];"
+      },
+      "id": "loop-score-01",
+      "name": "Score Post Engagement Velocity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 260]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Analyze top organic social posts (engagementScore = reactions + comments*4 + shares*8) and produce 3 winning directives that unify tomorrow\\'s SEO keywords, organic social hooks, and paid ad creatives:\\n' + JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "You are a Closed-Loop Growth Scientist. Output strict JSON with directives: [{ trendKey, title, seoTargetKeyword, adCreativeHook, viralPatternNote, observedScore }]. Zero generic buzzwords.",
+          "needsFallback": false
+        }
+      },
+      "id": "loop-agent-01",
+      "name": "Claude Opus 4.6 Insights Self-Learning Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1020, 260],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-opus-4-6",
+          "cachedResultName": "claude-opus-4-6"
+        },
+        "options": {
+          "timeout": 180000,
+          "maxRetries": 2
+        }
+      },
+      "id": "loop-opus-01",
+      "name": "Claude Opus 4.6 Insights Analyst",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [1020, 480],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO viral_trends_radar (source, directives_payload, status, created_at) VALUES ('facebook_insights_self_learning', $1::jsonb, 'fresh', NOW()) RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [JSON.stringify($json)] }}"
+        }
+      },
+      "id": "loop-pg-01",
+      "name": "Save Self-Learning Directives to Cloud Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1320, 260],
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Railway Cloud Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Insights self-learning loop failed: ' + ($json.error?.message || JSON.stringify($json)) }}"
+      },
+      "id": "loop-err-01",
+      "name": "Stop on Insights Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1020, 660]
+    }
+  ],
+  "connections": {
+    "Schedule Nightly Insights Loop (23:00 WIB)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Live Facebook Page Posts & Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Live Facebook Page Posts & Metrics": {
+      "main": [
+        [
+          {
+            "node": "Score Post Engagement Velocity",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop on Insights Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Post Engagement Velocity": {
+      "main": [
+        [
+          {
+            "node": "Claude Opus 4.6 Insights Self-Learning Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Opus 4.6 Insights Analyst": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Claude Opus 4.6 Insights Self-Learning Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Opus 4.6 Insights Self-Learning Agent": {
+      "main": [
+        [
+          {
+            "node": "Save Self-Learning Directives to Cloud Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop on Insights Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

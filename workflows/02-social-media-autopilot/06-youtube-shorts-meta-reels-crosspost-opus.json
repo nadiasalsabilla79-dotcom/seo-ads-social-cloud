@@ -1,0 +1,594 @@
+{
+  "name": "YT_UPLOADER_AUTOMATION",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      },
+      "id": "6525b1bd-3afa-47c9-bcee-975f2d7315cd",
+      "name": "Trigger Schedule (9PM ET — US Tier 1 Prime)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        1488,
+        1712
+      ],
+      "executeOnce": false,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1952,
+        1712
+      ],
+      "id": "1f77bfdd-81da-466f-9682-8a9c92d8edbe",
+      "name": "Loop (Process 1 by 1)1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2240,
+        1728
+      ],
+      "id": "39e93b87-2ed8-411a-977f-c075af78946d",
+      "name": "Download Current File1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-opus-4-6",
+          "cachedResultName": "claude-opus-4-6"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        2928,
+        2016
+      ],
+      "id": "8db5735d-f4b8-488f-9dd5-c88fcbfa94ec",
+      "name": "Google Gemini Chat Model1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resource": "fileFolder",
+        "searchMethod": "query",
+        "queryString": "='YOUR_SOURCE_GDRIVE_FOLDER_ID' in parents and mimeType contains 'video/' and trashed = false",
+        "limit": 1,
+        "filter": {},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1728,
+        1712
+      ],
+      "id": "6fcfe851-c3fb-4c6f-8753-379932d24e93",
+      "name": "batching of videos ( searching the folder)1",
+      "executeOnce": false,
+      "retryOnFail": false,
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst themeHint = $json.fileName || $json.name || \"epoxy floor\";\nconst cleanName = themeHint.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();\n\nconst fixedFooter = `Subscribe to @DevinMotion for daily satisfying floor drops!\nDrop your reaction below 👇\n\nSearch: epoxy floor transformation | ASMR floor | room floor makeover | satisfying floors\n\n#EpoxyFloor #FloorTransformation #ASMR #ResinFloor #SatisfyingVideo #FloorMakeover #EpoxyResin #OddlySatisfying #RoomTransformation #Shorts`;\n\nconst aiPrompt = `\nYou are a YouTube Shorts metadata expert for the channel @DevinMotion.\nNiche: epoxy/resin FLOOR transformation videos.\nTarget viewer: US adult doom-scrolling during evening wind-down (7–10PM). Passive, casual — NOT a DIYer.\n\nFILENAME/THEME HINT: \"${themeHint}\"\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nGENERATE 5 TITLES — RANKED #1–#5 BY ESTIMATED CTR\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nEach title MUST hit all 3 requirements:\n  [A] CURIOSITY GAP — leaves a question unanswered that only watching resolves\n  [B] SPECIFIC OUTCOME — not vague, implies a jaw-dropping visual result\n  [C] POWER WORD — at least one from this list:\n      \"unreal\", \"nobody expected\", \"can't stop watching\", \"wait for it\",\n      \"I can't believe\", \"they had no idea\", \"this changed everything\",\n      \"nobody believed\", \"went wrong\", \"look what happened\"\n\nUSE THESE PROVEN FORMULAS:\nF1 — \"Watch this [object] turn into a [specific result]\"\nF2 — \"This [room/floor] was [bad state] until they did this\"\nF3 — \"Nobody believed this [object] could become a floor\"\nF4 — \"They poured [object] on the floor and it changed everything\"\nF5 — \"This is what happens when you pour [object] in epoxy\"\nF6 — \"I can't stop watching this [object] epoxy floor\"\nF7 — \"Nobody expected this [object] floor to look this unreal\"\nF8 — \"They had no idea this [object] would do this to the floor\"\n\nTITLE RULES:\n- 50–80 characters ideal\n- Casual American tone — write like you're texting, not advertising\n- No emojis, no hashtags\n- Always say \"floor\" — never \"wall\"\n- Must reference the theme object AND the floor outcome\n- #1 ranked title = highest curiosity gap + strongest power word combo\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nHOOK (for description) — 2 sentences max\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n- Sentence 1: plain casual English, describe what happens\n- Sentence 2: emotional pull or ASMR mention\n- Never say \"renovation\" — say \"floor flip\" or \"floor glow-up\"\n- Example: \"They literally poured [object] all over the floor and sealed it in resin. The result is unreal.\"\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nDESCRIPTION — SEARCH OPTIMIZED FOR @DevinMotion\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nStructure (write in this exact order):\n  LINE 1 (primary keyword sentence): Must contain \"epoxy floor transformation\" naturally in the first sentence.\n  LINE 2–3: Use these 3 secondary keywords naturally: \"ASMR floor\", \"room floor makeover\", \"satisfying floor video\"\n  LINE 4: CTA → \"Subscribe to @DevinMotion for daily satisfying floor drops — new video every day.\"\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n10 YOUTUBE TAGS (search-optimized)\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nMust include these exact tags plus fill remaining with theme-relevant ones:\n  \"epoxy floor transformation\", \"ASMR floor\", \"room floor makeover\",\n  \"satisfying floor video\", \"resin floor ASMR\", \"floor makeover\",\n  \"oddly satisfying\", \"epoxy resin pour\", \"floor transformation\", \"epoxy floor ideas\"\n\nReturn ONLY valid JSON — no explanation, no markdown:\n{\n  \"title\": \"...the #1 highest CTR title...\",\n  \"title_variants\": [\n    {\"rank\": 1, \"title\": \"...\", \"ctr_reason\": \"...one sentence why\"},\n    {\"rank\": 2, \"title\": \"...\", \"ctr_reason\": \"...\"},\n    {\"rank\": 3, \"title\": \"...\", \"ctr_reason\": \"...\"},\n    {\"rank\": 4, \"title\": \"...\", \"ctr_reason\": \"...\"},\n    {\"rank\": 5, \"title\": \"...\", \"ctr_reason\": \"...\"}\n  ],\n  \"hook\": \"Sentence one. Sentence two.\",\n  \"description\": \"...structured description per the rules above...\",\n  \"keywords\": [\"...\", \"...\"]\n}\n`;\n\nreturn {\n  json: {\n    prompt: aiPrompt,\n    fixedFooter: fixedFooter,\n    themeHint: themeHint,\n    cleanName: cleanName\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2720,
+        1728
+      ],
+      "id": "1dc28df1-a70d-4e69-8f13-985b6938bc28",
+      "name": "Prepare Video Data1"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Prepare Video Data1').item.json.prompt }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        2928,
+        1728
+      ],
+      "id": "4b3147f2-388a-4395-9228-79e323062793",
+      "name": "meta tag, description and title automation1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst aiResponse = $input.item.json.text || \"\";\nconst fixedFooter = $('Prepare Video Data1').item.json.fixedFooter || \"\";\nconst videoFile = $('Download Current File1').item.binary;\n\nfunction stripEmojis(s) {\n  return (s || \"\").replace(/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/gu, '').trim();\n}\nfunction cleanTitle(s) {\n  let t = stripEmojis(s);\n  t = t.replace(/#\\w+/g, '').replace(/\\s+/g, ' ').trim();\n  t = t.replace(/\\bwall\\b/gi, 'floor');\n  if (t.length > 84) t = t.slice(0, 84).trim();\n  t = t.replace(/[\\s\\-:|]+$/, '').trim();\n  return t || \"Satisfying Epoxy Floor Transformation\";\n}\nfunction normalizeKeywords(arr) {\n  if (!Array.isArray(arr)) return [];\n  return arr\n    .map(k => (k || \"\").toString().trim())\n    .filter(Boolean)\n    .map(k => k.replace(/[^\\w\\s-]/g, '').trim())\n    .filter(k => k.length >= 2 && k.length <= 40);\n}\nfunction uniq(arr) {\n  const seen = new Set();\n  return arr.filter(x => {\n    const key = x.toLowerCase();\n    if (seen.has(key)) return false;\n    seen.add(key);\n    return true;\n  });\n}\n\nlet metadata = null;\ntry {\n  const jsonMatch = aiResponse.match(/\\{[\\s\\S]*\\}/);\n  if (!jsonMatch) throw new Error(\"No JSON found\");\n  metadata = JSON.parse(jsonMatch[0]);\n} catch (e) {\n  const themeHint = $('Prepare Video Data1').item.json.themeHint || \"resin\";\n  metadata = {\n    title: `This ${themeHint} Epoxy Floor Looks Unreal`,\n    title_variants: [],\n    hook: \"Watch this floor go from raw concrete to a mirror-like finish. The pour and seal sounds are ridiculously satisfying.\",\n    description: `This epoxy floor transformation will stop your scroll — watch raw concrete become a flawless glassy surface. The ASMR floor sounds and room floor makeover reveal are insanely satisfying. This is the best satisfying floor video you'll watch tonight. Subscribe to @DevinMotion for daily satisfying floor drops — new video every day.`,\n    keywords: [\"epoxy floor transformation\", \"ASMR floor\", \"room floor makeover\", \"satisfying floor video\", \"resin floor ASMR\", themeHint]\n  };\n}\n\nconst safeTitle = cleanTitle(metadata.title);\n\n// Use AI-generated description if available, else fall back to hook + footer\nconst aiDescription = (metadata.description || \"\").trim();\nconst hook = (metadata.hook || \"\").trim();\nconst bodyText = aiDescription || hook || \"Watch this satisfying epoxy floor transformation unfold.\";\nconst finalDescription = `${bodyText}\\n\\n${fixedFooter}\\n\\nDisclaimer: This video contains AI-generated renovation visualizations.`;\n\n// Store title variants for reference (logged but not sent to YT)\nconst titleVariants = metadata.title_variants || [];\n\n// Priority tags — channel-optimized for DevinMotion niche\nconst priorityTags = [\n  \"epoxy floor transformation\",\n  \"ASMR floor\",\n  \"room floor makeover\",\n  \"satisfying floor video\",\n  \"resin floor ASMR\",\n  \"floor makeover\",\n  \"oddly satisfying\",\n  \"epoxy resin pour\",\n  \"floor transformation\",\n  \"epoxy floor ideas\",\n  \"epoxy flooring\",\n  \"resin floor\",\n  \"epoxy resin\",\n  \"satisfying\",\n  \"ASMR\",\n  \"home renovation\",\n  \"before and after\",\n  \"shorts\"\n];\n\nconst themeHint = $('Prepare Video Data1').item.json.themeHint || \"\";\nconst cleanName = $('Prepare Video Data1').item.json.cleanName || \"\";\nconst aiKeywords = normalizeKeywords(metadata.keywords);\n\nconst themeTokens = themeHint\n  .toLowerCase().split(/\\s+/)\n  .filter(w => w.length >= 3 && w.length <= 18)\n  .map(t => t.replace(/[^a-z0-9-]/g, '')).filter(Boolean);\n\nlet tags = uniq([...priorityTags, ...aiKeywords, ...themeTokens])\n  .map(t => t.trim())\n  .filter(t => t.length >= 2 && t.length <= 40);\n\nlet finalTags = [];\nlet totalLength = 0;\nfor (let t of tags) {\n  if (totalLength + t.length + 1 <= 400) {\n    finalTags.push(t);\n    totalLength += t.length + 1;\n  }\n}\n\nreturn {\n  json: {\n    title: safeTitle,\n    description: finalDescription,\n    tags: finalTags,\n    title_variants: titleVariants\n  },\n  binary: videoFile\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3248,
+        1728
+      ],
+      "id": "ae1437c6-ffe8-4cee-9675-7b289d99e397",
+      "name": "Parse AI Response1"
+    },
+    {
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Loop (Process 1 by 1)1').item.json.id }}",
+          "mode": "id"
+        },
+        "driveId": {
+          "__rl": true,
+          "value": "=My Drive",
+          "mode": "id"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_GDRIVE_FOLDER_ID",
+          "mode": "list",
+          "cachedResultName": "Auto_Post_Archive",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/YOUR_GDRIVE_FOLDER_ID"
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4448,
+        1712
+      ],
+      "id": "7d5471ad-f43e-4039-af03-9565d35e714c",
+      "name": "Move to Archive then proceed to process the other video ( max 3 per sched)1",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "DevinMotion — Social Auto Uploader\n\nSCHEDULE: 10AM Manila = 9PM ET\nTargets US evening wind-down / doom scroll window.\n\nFLOW:\n- Picks 1 video from GDrive folder per schedule\n- AI generates title (5 variants ranked by CTR), description, and tags\n- Uploads to YouTube Shorts + Facebook Reels simultaneously\n- Auto-comments after FB post (1–5 min delay)\n- Moves video to Archive after successful upload\n- Daily hard cap: 3 uploads max (quota protection)\n\nNICHE: Epoxy floor transformation | ASMR | Room floor makeover\nCHANNEL: @DevinMotion",
+        "height": 240,
+        "width": 560
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2560,
+        1392
+      ],
+      "typeVersion": 1,
+      "id": "bd7b18e2-9fe6-48d7-a655-61f131411088",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e23b8ca6-21e8-48ae-bff4-8e1e4b83f545",
+              "leftValue": "={{ $json.id || $json.uploadId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4160,
+        1728
+      ],
+      "id": "c17c348a-1b60-4e2e-aa2f-a1bf3429f2e9",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "upload",
+        "title": "={{ $json.title + \" #Shorts\" }}",
+        "regionCode": "={{null}}",
+        "categoryId": "24",
+        "options": {
+          "description": "={{ $json.description }}",
+          "notifySubscribers": true,
+          "privacyStatus": "public",
+          "publicStatsViewable": true,
+          "selfDeclaredMadeForKids": false,
+          "tags": "=={{ $json.tags.join(',') }}"
+        }
+      },
+      "type": "n8n-nodes-base.youTube",
+      "typeVersion": 1,
+      "position": [
+        3872,
+        1728
+      ],
+      "id": "aa6fcf85-226f-41bf-b388-c29afeaa71c3",
+      "name": "Post to my channel with configuration and settings set up1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "",
+          "name": "YouTube account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// SAFETY NET: Daily Upload Limiter\n// This node tracks how many times you've tried to upload today.\n\n// 1. SET YOUR HARD LIMIT\n// Safe Math: 10,000 (quota) / 1,600 (cost per vid) = 6 videos max.\n// We set it to 5 to leave room for errors/retries.\nconst DAILY_LIMIT = 1; \n\nconst staticData = $getWorkflowStaticData('global');\n// Get current date in Philippines time (or UTC, just needs to be consistent)\nconst today = new Date().toISOString().split('T')[0]; \n\n// 2. RESET COUNTER IF NEW DAY\nif (staticData.lastRunDate !== today) {\n  staticData.dailyUploadCount = 0;\n  staticData.lastRunDate = today;\n}\n\n// 3. CHECK THE LIMIT\nif (staticData.dailyUploadCount >= DAILY_LIMIT) {\n  // THIS KILLS THE WORKFLOW IMMEDIATELY\n  throw new Error(`⛔ SAFETY NET TRIGGERED: You have already attempted ${staticData.dailyUploadCount} uploads today. Limit is ${DAILY_LIMIT}.`);\n}\n\n// 4. INCREMENT COUNTER\n// We count this as an attempt *before* we try, just to be super safe.\nstaticData.dailyUploadCount++;\n\nreturn $input.item;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3440,
+        1728
+      ],
+      "id": "a5ccce6d-85f2-4109-b93a-1a23bd94b8a3",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v23.0",
+        "node": "={{ $json.id }}",
+        "edge": "comments",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              {
+                "name": "=message",
+                "value": "={{ $json.my_comment }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [
+        4448,
+        1536
+      ],
+      "id": "f35d08cf-8878-4a0e-b842-67a94e431ef6",
+      "name": "AUTOCOMMENT1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.floor(Math.random() * (300 - 60 + 1)) + 60 }}\n"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4272,
+        1536
+      ],
+      "id": "a78f23dc-09b1-4754-b2ee-0a8a5ad41673",
+      "name": "WAIT_FOR_1-5_MINS1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Get the Video ID\nconst videoId = $input.item.json.id;\n\n// 2. The MEGA LIST (100 Unique Variations)\nconst comments = [\n  // --- GROUP A: The \"Student Dev\" Story (Personal Branding) ---\n  \"POV: You're watching a bot I coded run this page 🤖🚀\",\n  \"Day 1 of automating my renovation empire! Follow the journey 📈\",\n  \"I'm a student developer building this automation. Thoughts? 👨‍💻\",\n  \"Testing my new n8n workflow... did it work? 🤔\",\n  \"Coding this bot was harder than the actual renovation lol\",\n  \"Automating the boring stuff so I can focus on design! 🛠️\",\n  \"If you're reading this, my code is working! 🟢\",\n  \"Building this in public. Drop a follow to support a student dev! 🎓\",\n  \"Who else is interested in automation? Let's connect! 🤝\",\n  \"My bot picked this video for you. Good choice? 🤖\",\n  \"Trying to pay my tuition with Facebook Reels... wish me luck! 😅\",\n  \"Behind the scenes: This page runs on 100% code. 💻\",\n  \"Student dev here! Rate my algorithm's taste 1-10 👇\",\n  \"Just a student trying to break the algorithm. 🚀\",\n  \"Automation is the future. Witnessing it live! ⚡\",\n  \"I coded this bot to find the most satisfying clips. Success?\",\n  \"Support a young developer by liking this reel! 👍\",\n  \"Debugging my way to success, one reel at a time. 🐛\",\n  \"They said I couldn't automate a media empire. Watch me. 👀\",\n  \"Project: World Domination (via satisfying videos). 🌍\",\n  \n  // --- GROUP B: Engagement Questions (Algorithm Boosters) ---\n  \"Which part of this transformation was your favorite? 👇\",\n  \"Rate this design 1-10! Be honest. 🔢\",\n  \"Would you do this to your own house? Yes or No? 🏠\",\n  \"Tag a friend who needs to see this! 🔥\",\n  \"What's the one thing you would change here? 🤔\",\n  \"Does anyone else find this oddly satisfying? 🤤\",\n  \"How much do you think this renovation cost? 💰\",\n  \"Left or Right? (If there was a choice lol) 👈👉\",\n  \"Who agrees that this is pure art? 🎨\",\n  \"On a scale of 1-10, how clean is this? ✨\",\n  \"Would you hire this contractor? 👇\",\n  \"What color would you have painted it? 🎨\",\n  \"Is this your style or nah? 🤷‍♂️\",\n  \"Tag someone who loves DIY! 🛠️\",\n  \"Does this relax you or stress you out? 😂\",\n  \"First word that comes to mind? Go! 👇\",\n  \"Who needs a room like this? 🙋‍♂️\",\n  \"Satisfying or chaotic? Vote below!\",\n  \"Could you do this yourself? I definitely couldn't lol\",\n  \"Where would you put this in your house? 🏡\",\n  \"Describe this video in one emoji 🦄\",\n  \"Anyone else watching this on repeat? 🔄\",\n  \"What time are you watching this? ⌚\",\n  \"Team DIY or Team Hire a Pro? 🏗️\",\n  \"Who is watching this in bed right now? 🛌\",\n  \"Would you pay for this service? 💸\",\n  \"Best renovation hack you've seen? 👇\",\n  \"Do you prefer modern or classic styles? 🏛️\",\n  \"Tag your renovation partner! 👷\",\n  \"What's your dream home feature? 🏰\",\n\n  // --- GROUP C: Short Hype & Reactions (Natural) ---\n  \"Okay, this is actually insane 🤯\",\n  \"The ending though... perfection 👌\",\n  \"Level 1000 boss move 💯\",\n  \"Wait for it... boom! 💥\",\n  \"Speechless... 😶\",\n  \"This hits different at 3am 🌙\",\n  \"Absolutely legendary moment 🏆\",\n  \"My brain needed this satisfyinng scratch 🧠\",\n  \"Simply amazing work ✨\",\n  \"This is why I love the internet 🌐\",\n  \"Top tier content right here 📈\",\n  \"Can we appreciate the effort? 👏\",\n  \"Mind = Blown 🤯\",\n  \"Sheesh! That transition! 🥶\",\n  \"No way... that's crazy 🫢\",\n  \"Sent this to the group chat immediately 😂\",\n  \"Saving this for later inspo 📌\",\n  \"Instant like from me 👍\",\n  \"Why is this so addictive? 😵‍💫\",\n  \"Bro, that was perfect timing ⏱️\",\n  \"Actually helpful, thanks! 🙏\",\n  \"Big moves only 📈\",\n  \"10/10 would watch again ⭐\",\n  \"Quality content alert 🚨\",\n  \"Respect the hustle ✊\",\n  \"Wow. Just wow. 😯\",\n  \"This deserves to go viral 🚀\",\n  \"Super clean execution ✨\",\n  \"I can't stop watching this tbh\",\n  \"Masterpiece. 🖼️\",\n\n  // --- GROUP D: Direct Call-To-Actions (Growth) ---\n  \"Follow for more daily satisfaction! 🚀\",\n  \"Don't forget to save this for your next project! 📌\",\n  \"Hit that Follow button if you love renovations! ➕\",\n  \"Check my page for more satisfying clips! 📺\",\n  \"More high-res renders coming soon! Stay tuned.\",\n  \"Turn on notifications so you don't miss the next one! 🔔\",\n  \"Share this with someone who needs inspo! 📤\",\n  \"Follow my journey for more dev updates! 👨‍💻\",\n  \"Double tap if you liked this! ❤️\",\n  \"Want more content like this? Let me know! 👇\",\n  \"See the full gallery on my page! 📸\",\n  \"New videos dropping every day! 📅\",\n  \"Join the community! Hit Follow. 🤝\",\n  \"More Zen transformations on the way... 🧘\",\n  \"Support the page by sharing this reel! 🔗\",\n  \"Comment 'Satisfying' if you made it this far! 🏆\",\n  \"Check the link in my bio (eventually)! 😉\",\n  \"Let's get this to 1k likes! ❤️\",\n  \"Thanks for watching! Follow for more. 👋\",\n  \"Stay tuned for the next update! 🔜\"\n];\n\n// 3. Pick a random one\nconst randomComment = comments[Math.floor(Math.random() * comments.length)];\n\n// 4. Output\nreturn {\n  json: {\n    id: videoId,\n    my_comment: randomComment\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        1536
+      ],
+      "id": "54fdf442-1a7b-4600-ad8e-809b5502fbae",
+      "name": "COMMENT_RANDOMIZER1"
+    },
+    {
+      "parameters": {
+        "hostUrl": "graph-video.facebook.com",
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v23.0",
+        "node": "YOUR_FACEBOOK_PAGE_ID",
+        "edge": "videos",
+        "sendBinaryData": true,
+        "binaryPropertyName": "data",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              {
+                "name": "description",
+                "value": "={{ $('Parse AI Response1').item.json.description.replace(/#Shorts|Subscribe|Channel|Link in bio|YZ|YT|🔔|🔴|👇/gi, \"\").replace(/YouTube/gi, \"Facebook\") }} #Reels #FacebookReels\n"
+              },
+              {
+                "name": "=title",
+                "value": "={{ $json.title.replace(/#Shorts/gi, \"#Reels\").replace(/YouTube/gi, \"Facebook\").replace(/\\bYT\\b/gi, \"FB\") }}"
+              },
+              {
+                "name": "published",
+                "value": "true"
+              },
+              {
+                "name": "content_category",
+                "value": "HOME"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [
+        3872,
+        1536
+      ],
+      "id": "d8a7bab0-9331-4c28-955a-14c83ba94d66",
+      "name": "AUTOPOST_AS_REEL with TITLE_DESCRIPTION_CLEANSING1",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Loop (Process 1 by 1)1": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Download Current File1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Current File1": {
+      "main": [
+        [
+          {
+            "node": "Prepare Video Data1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "meta tag, description and title automation1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "batching of videos ( searching the folder)1": {
+      "main": [
+        [
+          {
+            "node": "Loop (Process 1 by 1)1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Video Data1": {
+      "main": [
+        [
+          {
+            "node": "meta tag, description and title automation1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "meta tag, description and title automation1": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Move to Archive then proceed to process the other video ( max 3 per sched)1": {
+      "main": [
+        [
+          {
+            "node": "Loop (Process 1 by 1)1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Move to Archive then proceed to process the other video ( max 3 per sched)1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Post to my channel with configuration and settings set up1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AUTOPOST_AS_REEL with TITLE_DESCRIPTION_CLEANSING1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AUTOCOMMENT1": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WAIT_FOR_1-5_MINS1": {
+      "main": [
+        [
+          {
+            "node": "AUTOCOMMENT1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "COMMENT_RANDOMIZER1": {
+      "main": [
+        [
+          {
+            "node": "WAIT_FOR_1-5_MINS1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AUTOPOST_AS_REEL with TITLE_DESCRIPTION_CLEANSING1": {
+      "main": [
+        [
+          {
+            "node": "COMMENT_RANDOMIZER1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Schedule (9PM ET — US Tier 1 Prime)": {
+      "main": [
+        [
+          {
+            "node": "batching of videos ( searching the folder)1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Manila",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "yKJCPd8CBaZf3E-sqBfqf"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
