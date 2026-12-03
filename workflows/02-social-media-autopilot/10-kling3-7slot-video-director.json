@@ -1,0 +1,174 @@
+{
+  "name": "Generate Viral AI Video (100% Cloud Kling 3.0 7-Slot Motion)",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "kl-trig-01",
+      "name": "Execute Cloud Kling 3.0 Subworkflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prompt = String($input.first()?.json?.videoPrompt || '').trim();\nif (!prompt || prompt.length < 20) {\n  throw new Error('Zero-Fallback Contract Violation: videoPrompt missing or < 20 chars');\n}\nreturn [{ json: { ...$input.first().json, videoPrompt: prompt } }];"
+      },
+      "id": "kl-val-01",
+      "name": "Validate Kling Video Prompt (Zero Fallback)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.oneprovider.dev/v1/videos/generations",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'kling-3.0', prompt: $json.videoPrompt, duration: 10, aspect_ratio: $json.aspectRatio || '9:16', resolution: '720p' }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "kl-req-01",
+      "name": "Submit Kling 3.0 10s 720p Render",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      },
+      "id": "kl-wait-01",
+      "name": "Wait 20s Cloud Poll Interval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.oneprovider.dev/v1/videos/generations/' + ($json.request_id || $json.id) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "kl-poll-01",
+      "name": "Poll Kling 3.0 Generation Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "kl-done",
+              "leftValue": "={{ String($json.status || '').toLowerCase() }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "kl-if-01",
+      "name": "Is Kling Video Completed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1420, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.video_url || $json.data?.[0]?.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "kl-dl-01",
+      "name": "Download Cloud H264 MP4 Stream",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1660, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst reqId = $('Poll Kling 3.0 Generation Status').first()?.json?.id || 'kling3';\nif (item.binary?.data) {\n  item.binary.data.fileName = `${reqId}.mp4`;\n  item.binary.data.mimeType = 'video/mp4';\n}\nreturn [item];"
+      },
+      "id": "kl-norm-01",
+      "name": "Set Kling MP4 Filename & MimeType",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1900, 220]
+    }
+  ],
+  "connections": {
+    "Execute Cloud Kling 3.0 Subworkflow": {
+      "main": [[{ "node": "Validate Kling Video Prompt (Zero Fallback)", "type": "main", "index": 0 }]]
+    },
+    "Validate Kling Video Prompt (Zero Fallback)": {
+      "main": [[{ "node": "Submit Kling 3.0 10s 720p Render", "type": "main", "index": 0 }]]
+    },
+    "Submit Kling 3.0 10s 720p Render": {
+      "main": [[{ "node": "Wait 20s Cloud Poll Interval", "type": "main", "index": 0 }]]
+    },
+    "Wait 20s Cloud Poll Interval": {
+      "main": [[{ "node": "Poll Kling 3.0 Generation Status", "type": "main", "index": 0 }]]
+    },
+    "Poll Kling 3.0 Generation Status": {
+      "main": [[{ "node": "Is Kling Video Completed", "type": "main", "index": 0 }]]
+    },
+    "Is Kling Video Completed": {
+      "main": [
+        [{ "node": "Download Cloud H264 MP4 Stream", "type": "main", "index": 0 }],
+        [{ "node": "Wait 20s Cloud Poll Interval", "type": "main", "index": 0 }]
+      ]
+    },
+    "Download Cloud H264 MP4 Stream": {
+      "main": [[{ "node": "Set Kling MP4 Filename & MimeType", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

@@ -1,0 +1,310 @@
+{
+  "name": "Publish Unlimited Meta Graph API v25.0 2-Slide Carousel & Reels",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "mg-trig-01",
+      "name": "Execute Unlimited Meta Publisher",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-slides",
+              "leftValue": "={{ Boolean($binary?.slide1 && $binary?.slide2) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "mg-if-01",
+      "name": "Route 2-Slide Carousel vs Video Reel",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 340]
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v25.0",
+        "node": "={{ $json.pageId || 'me' }}",
+        "edge": "photos",
+        "sendBinaryData": true,
+        "binaryPropertyName": "source:slide1",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              { "name": "published", "value": "false" }
+            ]
+          }
+        }
+      },
+      "id": "mg-s1-01",
+      "name": "Upload Slide 1 Unpublished (source:slide1)",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [700, 220],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v25.0",
+        "node": "={{ $('Execute Unlimited Meta Publisher').first().json.pageId || 'me' }}",
+        "edge": "photos",
+        "sendBinaryData": true,
+        "binaryPropertyName": "source:slide2",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              { "name": "published", "value": "false" }
+            ]
+          }
+        }
+      },
+      "id": "mg-s2-01",
+      "name": "Upload Slide 2 Unpublished (source:slide2)",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [960, 220],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v25.0",
+        "node": "={{ $('Execute Unlimited Meta Publisher').first().json.pageId || 'me' }}",
+        "edge": "feed",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              { "name": "message", "value": "={{ $('Execute Unlimited Meta Publisher').first().json.cleanCaption || '' }}" },
+              { "name": "attached_media[0]", "value": "={{ JSON.stringify({ media_fbid: $('Upload Slide 1 Unpublished (source:slide1)').first().json.id }) }}" },
+              { "name": "attached_media[1]", "value": "={{ JSON.stringify({ media_fbid: $json.id }) }}" },
+              { "name": "published", "value": "true" }
+            ]
+          }
+        }
+      },
+      "id": "mg-feed-01",
+      "name": "Publish 2-Slide Carousel Feed (Zero Link Penalty)",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [1220, 220],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "mg-wait-15",
+      "name": "Wait 15s Before First Comment",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1460, 220]
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v25.0",
+        "node": "={{ $('Publish 2-Slide Carousel Feed (Zero Link Penalty)').first().json.id }}",
+        "edge": "comments",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              { "name": "message", "value": "={{ $('Execute Unlimited Meta Publisher').first().json.firstComment || '' }}" }
+            ]
+          }
+        }
+      },
+      "id": "mg-comm-01",
+      "name": "Post Delayed First Comment & Polarizing Question",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [1700, 220],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "hostUrl": "graph-video.facebook.com",
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v25.0",
+        "node": "={{ $json.pageId || 'me' }}",
+        "edge": "videos",
+        "sendBinaryData": true,
+        "binaryPropertyName": "source:data",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              { "name": "description", "value": "={{ $json.cleanCaption || '' }}" },
+              { "name": "published", "value": "true" }
+            ]
+          }
+        }
+      },
+      "id": "mg-vid-01",
+      "name": "Upload Kling MP4 Reel (source:data)",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [700, 460],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      },
+      "id": "mg-wait-20",
+      "name": "Wait 20s Before Video First Comment",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [960, 460]
+    },
+    {
+      "parameters": {
+        "httpRequestMethod": "POST",
+        "graphApiVersion": "v25.0",
+        "node": "={{ $('Upload Kling MP4 Reel (source:data)').first().json.id }}",
+        "edge": "comments",
+        "options": {
+          "queryParameters": {
+            "parameter": [
+              { "name": "message", "value": "={{ $('Execute Unlimited Meta Publisher').first().json.firstComment || '' }}" }
+            ]
+          }
+        }
+      },
+      "id": "mg-vcomm-01",
+      "name": "Post Video First Comment & Discussion Hook",
+      "type": "n8n-nodes-base.facebookGraphApi",
+      "typeVersion": 1,
+      "position": [1220, 460],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "",
+          "name": "Facebook Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ok: false, error: 'facebook_graph_publish_failed', publishMode: 'facebook_graph_unlimited', message: $json.error?.message || 'Meta Graph API v25.0 upload error' } }];"
+      },
+      "id": "mg-err-01",
+      "name": "Format Meta Publish Error Contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1460, 620]
+    }
+  ],
+  "connections": {
+    "Execute Unlimited Meta Publisher": {
+      "main": [[{ "node": "Route 2-Slide Carousel vs Video Reel", "type": "main", "index": 0 }]]
+    },
+    "Route 2-Slide Carousel vs Video Reel": {
+      "main": [
+        [{ "node": "Upload Slide 1 Unpublished (source:slide1)", "type": "main", "index": 0 }],
+        [{ "node": "Upload Kling MP4 Reel (source:data)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Upload Slide 1 Unpublished (source:slide1)": {
+      "main": [
+        [{ "node": "Upload Slide 2 Unpublished (source:slide2)", "type": "main", "index": 0 }],
+        [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
+      ]
+    },
+    "Upload Slide 2 Unpublished (source:slide2)": {
+      "main": [
+        [{ "node": "Publish 2-Slide Carousel Feed (Zero Link Penalty)", "type": "main", "index": 0 }],
+        [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
+      ]
+    },
+    "Publish 2-Slide Carousel Feed (Zero Link Penalty)": {
+      "main": [
+        [{ "node": "Wait 15s Before First Comment", "type": "main", "index": 0 }],
+        [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 15s Before First Comment": {
+      "main": [[{ "node": "Post Delayed First Comment & Polarizing Question", "type": "main", "index": 0 }]]
+    },
+    "Post Delayed First Comment & Polarizing Question": {
+      "main": [
+        [],
+        [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
+      ]
+    },
+    "Upload Kling MP4 Reel (source:data)": {
+      "main": [
+        [{ "node": "Wait 20s Before Video First Comment", "type": "main", "index": 0 }],
+        [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 20s Before Video First Comment": {
+      "main": [[{ "node": "Post Video First Comment & Discussion Hook", "type": "main", "index": 0 }]]
+    },
+    "Post Video First Comment & Discussion Hook": {
+      "main": [
+        [],
+        [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

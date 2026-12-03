@@ -4,6 +4,10 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
   const maxZeroConvSpend = Number(rules.maxZeroConvSpend ?? 15);
   const maxFatigueFrequency = Number(rules.maxFatigueFrequency ?? 3.2);
   const minCtrPct = Number(rules.minCtrPct ?? 0.9);
+  const minThumbstopPct = Number(rules.minThumbstopPct ?? 28);
+  const minHoldRatePct = Number(rules.minHoldRatePct ?? 14);
+
+  const uniqueArchetypes = new Set(campaigns.map((c) => c.archetype || "DEFAULT").filter(Boolean));
 
   const decisions = campaigns.map((c) => {
     const spend = Number(c.spend || 0);
@@ -13,17 +17,52 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
     const frequency = Number(c.frequency || 1);
     const conversions = Number(c.conversions ?? 0);
     const revenue = Number(c.revenue ?? spend * Number(c.roas || 0));
-    const roas = Number(c.roas ?? (spend > 0 ? revenue / spend : 0));
+    const roas = Number(roasSafe(c.roas, spend, revenue));
     const cpa = conversions > 0 ? Number((spend / conversions).toFixed(2)) : null;
+
+    // 3-Stage Video/Creative Funnel Metrics (Meta Andromeda + TikTok)
+    const video3sViews = Number(c.video3sViews ?? 0);
+    const thruPlays = Number(c.thruPlays ?? 0);
+    const thumbstopPct =
+      c.thumbstopPct !== undefined
+        ? Number(c.thumbstopPct)
+        : impressions > 0 && video3sViews > 0
+          ? (video3sViews / impressions) * 100
+          : null;
+    const holdRatePct =
+      c.holdRatePct !== undefined
+        ? Number(c.holdRatePct)
+        : impressions > 0 && thruPlays > 0
+          ? (thruPlays / impressions) * 100
+          : null;
+
+    // Google Ads Impression Share Diagnostics
+    const budgetLostIsPct = c.budgetLostIsPct !== undefined ? Number(c.budgetLostIsPct) : null;
+    const rankLostIsPct = c.rankLostIsPct !== undefined ? Number(c.rankLostIsPct) : null;
 
     let action = "HOLD_STEADY";
     let budgetDeltaPct = 0;
+    let creativeDiagnosis = "FUNNEL_HEALTHY";
     let reason = "Metrics within healthy learning/delivery corridor";
 
+    // Creative Funnel Diagnosis
+    if (thumbstopPct !== null && thumbstopPct < minThumbstopPct) {
+      creativeDiagnosis = "REPLACE_0_3S_HOOK_ONLY";
+    } else if (thumbstopPct !== null && thumbstopPct >= minThumbstopPct && holdRatePct !== null && holdRatePct < minHoldRatePct) {
+      creativeDiagnosis = "FIX_3_6S_BODY_PACING";
+    } else if (ctr >= 1.5 && spend >= maxZeroConvSpend && conversions === 0) {
+      creativeDiagnosis = "LANDING_PAGE_SPEED_OR_CAPI_MISMATCH";
+    }
+
+    // Budget & Bid Action Decision
     if (spend >= maxZeroConvSpend && conversions === 0 && roas < minRoas) {
       action = "PAUSE_BLEEDING_ADSET";
       budgetDeltaPct = -100;
       reason = `Spend $${spend.toFixed(2)} >= $${maxZeroConvSpend} with 0 conversions & ROAS ${roas.toFixed(2)}x (< ${minRoas}x)`;
+    } else if (rankLostIsPct !== null && rankLostIsPct > 30 && roas < scaleRoas) {
+      action = "FIX_QUALITY_SCORE_AND_AD_RANK";
+      budgetDeltaPct = 0;
+      reason = `Search Rank Lost IS ${rankLostIsPct}% (>30%) — tingkatkan relevansi landing page & exact keyword di headline, jangan naikkan CPC buta`;
     } else if (spend >= maxZeroConvSpend && roas < minRoas) {
       action = "TRIM_BUDGET_MINUS_25PCT";
       budgetDeltaPct = -25;
@@ -35,7 +74,10 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
     } else if (spend >= 20 && roas >= scaleRoas) {
       action = "SCALE_WINNER_PLUS_15PCT";
       budgetDeltaPct = 15;
-      reason = `Strong ROAS ${roas.toFixed(2)}x (>= ${scaleRoas}x); scaling +15% safely without resetting Meta learning phase`;
+      reason =
+        budgetLostIsPct && budgetLostIsPct > 20
+          ? `Strong ROAS ${roas.toFixed(2)}x + Budget Lost IS ${budgetLostIsPct}% — scaling +15% safely without resetting learning phase`
+          : `Strong ROAS ${roas.toFixed(2)}x (>= ${scaleRoas}x); scaling +15% safely without resetting Meta learning phase`;
     }
 
     return {
@@ -45,11 +87,14 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
       spend: Number(spend.toFixed(2)),
       ctr: Number(ctr.toFixed(2)),
       frequency: Number(frequency.toFixed(2)),
+      thumbstopPct: thumbstopPct !== null ? Number(thumbstopPct.toFixed(2)) : null,
+      holdRatePct: holdRatePct !== null ? Number(holdRatePct.toFixed(2)) : null,
       conversions,
       cpa,
       roas: Number(roas.toFixed(2)),
       action,
       budgetDeltaPct,
+      creativeDiagnosis,
       reason,
     };
   });
@@ -61,9 +106,18 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
     fatigueCount: decisions.filter((d) => d.action === "REFRESH_FATIGUED_CREATIVE").length,
     trimCount: decisions.filter((d) => d.action === "TRIM_BUDGET_MINUS_25PCT").length,
     holdCount: decisions.filter((d) => d.action === "HOLD_STEADY").length,
+    andromedaCreativeDiversityWarning:
+      campaigns.length >= 3 && uniqueArchetypes.size < 2
+        ? "Meta Andromeda Alert: variasikan minimal 3 archetype visual berbeda agar tidak terkena penalti duplikasi lelang kreatif."
+        : null,
   };
 
   return { summary, decisions };
+}
+
+function roasSafe(explicitRoas, spend, revenue) {
+  if (explicitRoas !== undefined && explicitRoas !== null) return Number(explicitRoas);
+  return spend > 0 ? revenue / spend : 0;
 }
 
 export async function runPaidAdsOptimizationCycle(config, store, input = {}) {

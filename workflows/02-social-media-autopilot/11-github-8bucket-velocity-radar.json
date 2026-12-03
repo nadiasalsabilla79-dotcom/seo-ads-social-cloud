@@ -1,0 +1,188 @@
+{
+  "name": "Hunt 8-Bucket Viral GitHub Tools & Render 2-Slide GPT-Image-2 Carousel",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "10 8,13,17,20 * * *"
+            }
+          ]
+        }
+      },
+      "id": "gh-sched-01",
+      "name": "Schedule 8-Bucket Radar (08:10, 13:10, 17:10, 20:10 WIB)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const buckets = [\n  'topic:ai-agents stars:>1500',\n  'topic:mcp stars:>500',\n  'topic:workflow-automation stars:>2000',\n  'topic:browser-automation stars:>1500',\n  'topic:video-generation stars:>1500',\n  'topic:self-hosted stars:>5000',\n  'stars:>1200 language:TypeScript',\n  'topic:developer-tools stars:>2500'\n];\nconst now = new Date();\nconst idx = (now.getUTCHours() + now.getUTCDate()) % buckets.length;\nreturn [{ json: { bucketIndex: idx, query: buckets[idx] } }];"
+      },
+      "id": "gh-bkt-01",
+      "name": "Select Rotating Cloud Search Bucket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/search/repositories",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "q", "value": "={{ $json.query }}" },
+            { "name": "sort", "value": "updated" },
+            { "name": "per_page", "value": "40" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "User-Agent", "value": "ViralOmniStudio-GitHubRadar/2.0" }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "gh-api-01",
+      "name": "Search GitHub Repositories API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = Array.isArray($input.first()?.json?.items) ? $input.first().json.items : [];\nconst nonToolRe = /^(awesome[-_]|roadmap|interview|books|cheatsheet)/i;\nconst nowMs = Date.now();\nconst scored = items.filter((r) => !r.archived && !r.disabled && !r.fork && !nonToolRe.test(r.name) && String(r.description || '').length >= 15).map((r) => {\n  const ageDays = Math.max(1, (nowMs - new Date(r.created_at).getTime()) / 86400000);\n  const daysSincePush = Math.max(0, (nowMs - new Date(r.pushed_at).getTime()) / 86400000);\n  const velocity = r.stargazers_count / Math.pow(ageDays, 0.72);\n  const youthBonus = ageDays < 90 ? 1.65 : ageDays < 365 ? 1.25 : 1.0;\n  const freshBonus = daysSincePush < 7 ? 1.25 : daysSincePush < 21 ? 1.1 : 0.9;\n  const langBonus = r.language ? 1.15 : 0.7;\n  const viralScore = velocity * youthBonus * freshBonus * langBonus;\n  return { full_name: r.full_name, name: r.name, stars: r.stargazers_count, language: r.language, description: r.description, html_url: r.html_url, viralScore: Number(viralScore.toFixed(2)) };\n}).sort((a, b) => b.viralScore - a.viralScore);\nif (!scored.length) throw new Error('No qualifying tool repos found in bucket');\nreturn [{ json: scored[0] }];"
+      },
+      "id": "gh-score-01",
+      "name": "Score Viral Velocity & Filter Non-Tools",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.github.com/repos/' + $json.full_name + '/readme' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Accept", "value": "application/vnd.github.raw+json" },
+            { "name": "User-Agent", "value": "ViralOmniStudio-GitHubRadar/2.0" }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "gh-readme-01",
+      "name": "Fetch Live Repository README (Zero Hallucination)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1240, 300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ 'Ground strictly in this GitHub tool metadata + live README excerpt (max 7000 chars) and produce 2-slide gpt-image-2 1024x1024 prompts (6 Dynamic Visual Archetypes + [GESER CARA PAKAI ->] + [SIMPAN UNTUK SPRINT TIM]) plus zero-link Indonesian caption & 15s delayed first comment:\\nRepo: ' + JSON.stringify($('Score Viral Velocity & Filter Non-Tools').first().json) + '\\nREADME:\\n' + String($json.data || '').slice(0, 7000) }}",
+        "options": {
+          "systemMessage": "You are a Principal Engineering Viral Creative Director. Classify into CLI_TERMINAL, AI_AGENT_NEURAL, MEDIA_CREATIVE, INFRA_DATABASE, CYBER_SECURITY, or WEB_SAAS_FRONTEND. Output strict JSON: { archetype, slide1Prompt, slide2Prompt, cleanCaption, firstComment, installCmd }. Zero URLs in cleanCaption, zero em-dashes, zero buzzwords.",
+          "needsFallback": false
+        }
+      },
+      "id": "gh-agent-01",
+      "name": "Direct 2-Slide Infographic & Copy Package",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [1520, 300]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-opus-4-6",
+          "cachedResultName": "claude-opus-4-6"
+        },
+        "options": {
+          "timeout": 180000,
+          "maxRetries": 2
+        }
+      },
+      "id": "gh-opus-01",
+      "name": "Claude Opus 4.6 GitHub Director",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [1520, 520],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.oneprovider.dev/v1/images/generations",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-2', prompt: $json.output, size: '1024x1024', response_format: 'b64_json' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "gh-img-01",
+      "name": "Render 1024x1024 GPT-Image-2 Infographic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1820, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule 8-Bucket Radar (08:10, 13:10, 17:10, 20:10 WIB)": {
+      "main": [[{ "node": "Select Rotating Cloud Search Bucket", "type": "main", "index": 0 }]]
+    },
+    "Select Rotating Cloud Search Bucket": {
+      "main": [[{ "node": "Search GitHub Repositories API", "type": "main", "index": 0 }]]
+    },
+    "Search GitHub Repositories API": {
+      "main": [[{ "node": "Score Viral Velocity & Filter Non-Tools", "type": "main", "index": 0 }]]
+    },
+    "Score Viral Velocity & Filter Non-Tools": {
+      "main": [[{ "node": "Fetch Live Repository README (Zero Hallucination)", "type": "main", "index": 0 }]]
+    },
+    "Fetch Live Repository README (Zero Hallucination)": {
+      "main": [[{ "node": "Direct 2-Slide Infographic & Copy Package", "type": "main", "index": 0 }]]
+    },
+    "Claude Opus 4.6 GitHub Director": {
+      "ai_languageModel": [[{ "node": "Direct 2-Slide Infographic & Copy Package", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Direct 2-Slide Infographic & Copy Package": {
+      "main": [[{ "node": "Render 1024x1024 GPT-Image-2 Infographic", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

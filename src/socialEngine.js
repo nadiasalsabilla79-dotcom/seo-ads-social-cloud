@@ -1,49 +1,59 @@
+import { buildMediaCheatPrompts, sanitizeAndAuditCaption } from "./cheatCodesEngine.js";
+
 export const EIGHT_ROTATING_PILLARS = [
   {
     index: 0,
     pillar: "SEO High-Intent Pillar & Problem-Solution Breakdown",
+    headline6Words: "Dominasi Ranking Tanpa Biaya Iklan Mahal",
     angle: "Menjawab keyword pencarian volume tinggi dengan solusi terukur & studi kasus nyata",
     archetype: "WEB_SAAS_FRONTEND",
   },
   {
     index: 1,
     pillar: "Social Proof & Before/After ROI Carousel",
+    headline6Words: "Perbandingan Biaya Manual Lawan Sistem Cloud",
     angle: "Perbandingan metrik sebelum vs sesudah optimasi (2-slide swipe 3x reach)",
     archetype: "INFRA_DATABASE",
   },
   {
     index: 2,
     pillar: "Contrarian Industry Myth Postmortem",
+    headline6Words: "Alasan Utama Budget Iklan Boncos Terus",
     angle: "Membongkar kesalahan umum biaya iklan boncos + arsitektur perbaikannya",
     archetype: "CYBER_SECURITY",
   },
   {
     index: 3,
     pillar: "Open-Source / Cloud Automation Cost Arbitrage",
+    headline6Words: "Pangkas Biaya Langganan SaaS Bulanan Tim",
     angle: "Menghemat biaya operasional bulanan lewat workflow cloud otomatis",
     archetype: "CLI_TERMINAL",
   },
   {
     index: 4,
     pillar: "Zero-Friction Product Demo & Fast Action Hook",
+    headline6Words: "Otomasi Konten Dan Iklan Dalam Hitungan Detik",
     angle: "10-detik visual demo langsung ke inti masalah tanpa basa-basi",
     archetype: "MEDIA_CREATIVE",
   },
   {
     index: 5,
     pillar: "AI Workflow & Multi-Channel Growth System",
+    headline6Words: "Sinkronisasi Konten Organik Ke Retargeting Otomatis",
     angle: "Sinkronisasi konten organik ke retargeting iklan secara otomatis",
     archetype: "AI_AGENT_NEURAL",
   },
   {
     index: 6,
     pillar: "Save-Worthy Tactical Checklist & Cheat Sheet",
+    headline6Words: "Checklist Audit SEO Dan ROAS Harian",
     angle: "Slide referensi bernilai simpan tinggi ([SIMPAN UNTUK SPRINT TIM])",
     archetype: "WEB_SAAS_FRONTEND",
   },
   {
     index: 7,
     pillar: "FAQ Objection Crusher & Conversion Anchor",
+    headline6Words: "Solusi Konversi Stabil Tanpa Reset Learning",
     angle: "Menjawab keberatan utama calon pembeli + diskusi di komentar pertama",
     archetype: "AI_AGENT_NEURAL",
   },
@@ -63,17 +73,35 @@ export async function runSocialCadenceSlot(config, store, options = {}) {
   const selected = selectPillarForSlot(new Date(), slotIndex);
   const keyword = options.keyword || config.primaryKeywords[slotIndex % config.primaryKeywords.length];
 
+  const mediaPrompts = buildMediaCheatPrompts({
+    archetype: selected.archetype,
+    headline6Words: selected.headline6Words,
+    brandOrTool: "Cloud Autopilot",
+    badgeTop: `VERIFIED CLOUD • ${keyword.toUpperCase().slice(0, 22)}`,
+    installOrCta: config.targetDomain.replace(/^https?:\/\//, ""),
+  });
+
+  const draftCopy = sanitizeAndAuditCaption(
+    options.rawCaption ||
+      `${selected.headline6Words}. Banyak tim membakar budget pada klik dingin tanpa menyatukan data keyword pencarian dan pemenang konten organik. Fokuskan struktur pada ${selected.angle.toLowerCase()}.`,
+    config.targetDomain,
+    `Untuk keyword "${keyword}", apakah tim Anda saat ini lebih mengandalkan SEO organik atau Paid Ads?`
+  );
+
   const brief = {
     slotName,
     slotIndex,
     keyword,
     targetDomain: config.targetDomain,
     ...selected,
+    mediaPrompts,
+    copyPackage: draftCopy,
     distributionRules: {
       outboundLinkInCaption: false,
       firstCommentDelaySec: 15,
       slide1RightEdgeBridge: "[GESER CARA PAKAI ->]",
       slide2BottomBadge: "[SIMPAN UNTUK SPRINT TIM]",
+      metaGraphCapacityPerDay: 4800,
       llmStandard: "claude-opus-4-6",
     },
   };

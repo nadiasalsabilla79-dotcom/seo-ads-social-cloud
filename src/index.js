@@ -4,6 +4,13 @@ import { CloudStore } from "./db.js";
 import { runLiveSeoCycle } from "./seoEngine.js";
 import { runPaidAdsOptimizationCycle } from "./adsEngine.js";
 import { runSocialCadenceSlot, EIGHT_ROTATING_PILLARS } from "./socialEngine.js";
+import {
+  AI_SEARCH_CRAWLERS,
+  VISUAL_ARCHETYPES_6,
+  ANTI_SLOP_BANNED_PHRASES,
+  scoreSocialPostVelocity,
+  computeViralVelocityScore,
+} from "./cheatCodesEngine.js";
 import { listBundledWorkflows, bootstrapWorkflowsToN8n } from "./n8nBootstrap.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
@@ -38,6 +45,7 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
+      version: "2.0.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       llmStandard: config.claudeModel,
@@ -45,6 +53,50 @@ export async function createApp(customEnv = process.env) {
       timezone: config.cronTimezone,
       scheduledJobs: scheduler.jobs.length,
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get("/api/cheat-matrix", (_req, res) => {
+    res.json({
+      ok: true,
+      version: "2.0.0",
+      socialMetaCheats: [
+        "0.8s Dwell-Time 3D Centerpiece across 6 Adaptive Visual Archetypes",
+        "3x Swipe Cliffhanger Conduit ([GESER CARA PAKAI ->]) on 2-Slide attached_media[]",
+        "Save-Rate Cheat Sheet Slide 2 ([SIMPAN UNTUK SPRINT TIM])",
+        "0% Outbound Link Penalty in Caption + 15s/20s Delayed First Comment Link & Question",
+        "Engagement Velocity Formula: reactions + comments*4 + shares*8 + 2.0x Unicorn Spark Booster",
+        "Kling 3.0 7-Slot Kinetic Camera Motion + .mp4 Binary Normalization",
+        "8-Bucket Viral Velocity Formula: stars / ageDays^0.72 * youthBonus * freshBonus * langBonus",
+        "Strict Anti-Slop Rejection Gate (zero buzzwords, zero em-dashes, zero markdown asterisks)",
+      ],
+      seoGeoCheats: [
+        "12 Search & AI Crawler robots.txt Audit (OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Google-Extended)",
+        "llms.txt + JSON-LD Schema + Question-H2 Answer-First AEO Citation Check",
+        "Semrush ~550px (30-60 char) Title & Mobile Non-Truncated Meta Description Check",
+        "Fractured Search Intent Classifier + 4 Winning SERP Gap Strategies",
+        "Competitor Paid Ad Copy Hijack via OpenSERP v2.1 + Rank #4-#15 Striking-Distance Sniper",
+      ],
+      paidAdsCheats: [
+        "Meta Andromeda Creative Diversity Check (>=3 Distinct Visual Archetypes)",
+        "3-Stage Video Funnel Diagnostics (Thumbstop >=28% -> Hold >=14% -> Outbound CTR -> Conversion)",
+        "Learning-Phase Safe Winner Scaling (+15% Max Step) & Zero-Conversion Bleeder Auto-Pause",
+        "Google Ads Lost Impression Share Split (Budget Lost IS vs Ad Rank / Quality Score Lost IS)",
+        "Organic-to-Paid Unicorn Spark Booster Gate (>=2.0x Median Velocity)",
+      ],
+      aiCrawlersTracked: AI_SEARCH_CRAWLERS,
+      visualArchetypes: Object.keys(VISUAL_ARCHETYPES_6),
+      bannedSlopPhrasesCount: ANTI_SLOP_BANNED_PHRASES.length,
+    });
+  });
+
+  app.post("/api/social/score-unicorn", (req, res) => {
+    const posts = Array.isArray(req.body?.posts) ? req.body.posts : [];
+    const repoCandidate = req.body?.repo ? computeViralVelocityScore(req.body.repo) : null;
+    res.json({
+      ok: true,
+      scoredPosts: scoreSocialPostVelocity(posts),
+      repoViralVelocityScore: repoCandidate,
     });
   });
 

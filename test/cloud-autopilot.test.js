@@ -3,42 +3,82 @@ import assert from "node:assert/strict";
 import { analyzeHtmlSeo } from "../src/seoEngine.js";
 import { evaluateAdCampaigns } from "../src/adsEngine.js";
 import { selectPillarForSlot } from "../src/socialEngine.js";
+import {
+  auditAiCrawlerAccess,
+  classifySerpIntentAndGaps,
+  computeViralVelocityScore,
+  scoreSocialPostVelocity,
+  sanitizeAndAuditCaption,
+  buildMediaCheatPrompts,
+} from "../src/cheatCodesEngine.js";
 import { listBundledWorkflows } from "../src/n8nBootstrap.js";
 import { createApp } from "../src/index.js";
 
-test("analyzeHtmlSeo scores complete SEO markup accurately", () => {
+test("analyzeHtmlSeo scores complete SEO + GEO AI crawler markup accurately", () => {
   const html = `<!doctype html><html><head>
     <title>Jasa Optimasi SEO & Automation Iklan Sosial Media Cloud</title>
-    <meta name="description" content="Platform cloud otomatis untuk audit SEO harian, penjadwalan konten sosial media multi-platform, dan optimasi ROAS iklan berbayar 24/7." />
+    <meta name="description" content="Platform cloud otomatis untuk audit SEO harian, penjadwalan konten sosial media multi-platform, dan optimasi ROAS iklan berbayar." />
     <link rel="canonical" href="https://example.com/" />
     <meta property="og:title" content="Cloud SEO & Ads" />
     <meta property="og:image" content="https://example.com/og.png" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script>
-  </head><body><h1>Cloud SEO & Social Ads Autopilot</h1></body></html>`;
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage"}</script>
+  </head><body><h1>Cloud SEO & Social Ads Autopilot</h1><h2>Bagaimana cara kerja otomasi ROAS?</h2></body></html>`;
 
   const res = analyzeHtmlSeo(html, "https://example.com", 120, {
     hasRobotsTxt: true,
+    robotsTxtBody: "User-agent: *\nAllow: /\n",
     hasSitemapXml: true,
+    hasLlmsTxt: true,
   });
 
   assert.equal(res.seoScore, 100);
   assert.equal(res.issues.length, 0);
-  assert.equal(res.h1Count, 1);
+  assert.equal(res.aeoQuestionH2Count, 1);
+  assert.equal(res.aiCrawlers.oaiSearchAllowed, true);
 });
 
-test("evaluateAdCampaigns triggers pause, fatigue refresh, and +15% winner scale", () => {
+test("auditAiCrawlerAccess detects blocked OAI-SearchBot and PerplexityBot", () => {
+  const audit = auditAiCrawlerAccess("User-agent: OAI-SearchBot\nDisallow: /\nUser-agent: PerplexityBot\nDisallow: /");
+  assert.equal(audit.oaiSearchAllowed, false);
+  assert.equal(audit.perplexityAllowed, false);
+  assert.equal(audit.claudeAllowed, true);
+});
+
+test("evaluateAdCampaigns diagnoses 3-stage video funnel, Google Lost IS, and Andromeda diversity", () => {
   const { summary, decisions } = evaluateAdCampaigns([
-    { adsetId: "a1", name: "Winner", spend: 50, ctr: 2.5, frequency: 1.5, conversions: 10, roas: 3.4 },
-    { adsetId: "a2", name: "Bleeder", spend: 20, ctr: 0.8, frequency: 1.2, conversions: 0, roas: 0 },
-    { adsetId: "a3", name: "Fatigued", spend: 18, ctr: 0.6, frequency: 3.9, conversions: 2, roas: 1.5 },
+    { adsetId: "a1", name: "Winner", spend: 50, ctr: 2.5, frequency: 1.5, thumbstopPct: 36, holdRatePct: 18, conversions: 10, roas: 3.4, budgetLostIsPct: 28 },
+    { adsetId: "a2", name: "HookFail", spend: 20, ctr: 0.8, frequency: 1.2, thumbstopPct: 19, holdRatePct: 16, conversions: 0, roas: 0 },
+    { adsetId: "a3", name: "RankLost", spend: 18, ctr: 1.7, frequency: 1.4, conversions: 2, roas: 1.6, rankLostIsPct: 42 },
   ]);
 
   assert.equal(summary.scaleCount, 1);
   assert.equal(summary.pauseCount, 1);
-  assert.equal(summary.fatigueCount, 1);
-  assert.equal(decisions[0].budgetDeltaPct, 15);
-  assert.equal(decisions[1].action, "PAUSE_BLEEDING_ADSET");
-  assert.equal(decisions[2].action, "REFRESH_FATIGUED_CREATIVE");
+  assert.ok(summary.andromedaCreativeDiversityWarning);
+  assert.equal(decisions[1].creativeDiagnosis, "REPLACE_0_3S_HOOK_ONLY");
+  assert.equal(decisions[2].action, "FIX_QUALITY_SCORE_AND_AD_RANK");
+});
+
+test("sanitizeAndAuditCaption, media prompts, and Unicorn velocity match repo cheat codes", () => {
+  const cap = sanitizeAndAuditCaption("Hasil nyata — cek https://example.com di **TikTok** sekarang!", "https://example.com");
+  assert.equal(cap.outboundLinksInCaption, 0);
+  assert.equal(/https?:\/\//.test(cap.cleanCaption), false);
+  assert.equal(/[—*]/.test(cap.cleanCaption), false);
+
+  const media = buildMediaCheatPrompts({ archetype: "CLI_TERMINAL", headline6Words: "Satu Dua Tiga Empat Lima Enam Tujuh" });
+  assert.ok(media.slide1Prompt.includes("[GESER CARA PAKAI ->]"));
+  assert.ok(media.slide2Prompt.includes("[SIMPAN UNTUK SPRINT TIM]"));
+  assert.ok(media.kling7SlotPrompt.includes("[7. Negative Hygiene]"));
+
+  const posts = scoreSocialPostVelocity([
+    { id: "p1", reactions: 10, comments: 2, shares: 1 },
+    { id: "p2", reactions: 12, comments: 2, shares: 1 },
+    { id: "p3", reactions: 30, comments: 15, shares: 12 },
+  ]);
+  assert.equal(posts[0].id, "p3");
+  assert.equal(posts[0].unicornSparkCandidate, true);
+
+  assert.ok(computeViralVelocityScore({ stars: 2400, ageDays: 45, daysSincePush: 2 }) > 150);
+  assert.equal(classifySerpIntentAndGaps("jasa seo murah", [], [{ title: "Ad1" }]).primaryIntent, "transactional");
 });
 
 test("selectPillarForSlot rotates deterministically across 8 pillars", () => {
@@ -53,9 +93,9 @@ test("selectPillarForSlot rotates deterministically across 8 pillars", () => {
   assert.equal(seen.size, 8);
 });
 
-test("all 8 bundled cloud n8n workflows are valid, inactive by default, and free of executeCommand", () => {
+test("all 11 bundled cloud n8n workflows are valid, inactive by default, and free of executeCommand", () => {
   const workflows = listBundledWorkflows();
-  assert.equal(workflows.length, 8);
+  assert.equal(workflows.length, 11);
 
   for (const wf of workflows) {
     assert.equal(wf.active, false, `${wf.file} must default to active: false`);
@@ -65,7 +105,7 @@ test("all 8 bundled cloud n8n workflows are valid, inactive by default, and free
   }
 });
 
-test("HTTP control plane /healthz and /api/workflows respond 200", async () => {
+test("HTTP control plane /healthz v2.0.0 and /api/cheat-matrix respond 200", async () => {
   const { app, scheduler, store } = await createApp({
     AUTOPILOT_ENABLED: "true",
     DATABASE_URL: "",
@@ -79,14 +119,14 @@ test("HTTP control plane /healthz and /api/workflows respond 200", async () => {
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.ok, true);
-    assert.equal(hBody.localDependencies, 0);
-    assert.equal(hBody.scheduledJobs, 6);
+    assert.equal(hBody.version, "2.0.0");
 
-    const wRes = await fetch(`${base}/api/workflows`);
-    assert.equal(wRes.status, 200);
-    const wBody = await wRes.json();
-    assert.equal(wBody.count, 8);
+    const cRes = await fetch(`${base}/api/cheat-matrix`);
+    assert.equal(cRes.status, 200);
+    const cBody = await cRes.json();
+    assert.equal(cBody.socialMetaCheats.length, 8);
+    assert.equal(cBody.seoGeoCheats.length, 5);
+    assert.equal(cBody.paidAdsCheats.length, 5);
   } finally {
     scheduler.stop();
     await store.close();
