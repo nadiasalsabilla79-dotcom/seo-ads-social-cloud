@@ -16,17 +16,35 @@
       "name": "Schedule 8-Bucket Radar (08:10, 13:10, 17:10, 20:10 WIB)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [200, 300]
+      "position": [180, 300]
     },
     {
       "parameters": {
-        "jsCode": "const buckets = [\n  'topic:ai-agents stars:>1500',\n  'topic:mcp stars:>500',\n  'topic:workflow-automation stars:>2000',\n  'topic:browser-automation stars:>1500',\n  'topic:video-generation stars:>1500',\n  'topic:self-hosted stars:>5000',\n  'stars:>1200 language:TypeScript',\n  'topic:developer-tools stars:>2500'\n];\nconst now = new Date();\nconst idx = (now.getUTCHours() + now.getUTCDate()) % buckets.length;\nreturn [{ json: { bucketIndex: idx, query: buckets[idx] } }];"
+        "operation": "executeQuery",
+        "query": "SELECT topic_key FROM viral_content_log WHERE topic_key LIKE 'github-%' ORDER BY id DESC LIMIT 200;"
+      },
+      "id": "gh-pg-dedup",
+      "name": "Load Posted GitHub Repos from Cloud Postgres",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [400, 300],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Railway Cloud Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const buckets = [\n  'topic:ai-agents stars:>1500',\n  'topic:mcp stars:>500',\n  'topic:workflow-automation stars:>2000',\n  'topic:browser-automation stars:>1500',\n  'topic:video-generation stars:>1500',\n  'topic:self-hosted stars:>5000',\n  'stars:>1200 language:TypeScript',\n  'topic:developer-tools stars:>2500'\n];\nconst postedKeys = $input.all().map((i) => i.json?.topic_key).filter(Boolean);\nconst now = new Date();\nconst idx = (now.getUTCHours() + now.getUTCDate()) % buckets.length;\nreturn [{ json: { bucketIndex: idx, query: buckets[idx], postedKeys } }];"
       },
       "id": "gh-bkt-01",
       "name": "Select Rotating Cloud Search Bucket",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [460, 300]
+      "position": [640, 300]
     },
     {
       "parameters": {
@@ -37,13 +55,13 @@
           "parameters": [
             { "name": "q", "value": "={{ $json.query }}" },
             { "name": "sort", "value": "updated" },
-            { "name": "per_page", "value": "40" }
+            { "name": "per_page", "value": "50" }
           ]
         },
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "User-Agent", "value": "ViralOmniStudio-GitHubRadar/2.0" }
+            { "name": "User-Agent", "value": "ViralOmniStudio-GitHubRadar/2.1" }
           ]
         },
         "options": {
@@ -54,17 +72,17 @@
       "name": "Search GitHub Repositories API",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [720, 300]
+      "position": [880, 300]
     },
     {
       "parameters": {
-        "jsCode": "const items = Array.isArray($input.first()?.json?.items) ? $input.first().json.items : [];\nconst nonToolRe = /^(awesome[-_]|roadmap|interview|books|cheatsheet)/i;\nconst nowMs = Date.now();\nconst scored = items.filter((r) => !r.archived && !r.disabled && !r.fork && !nonToolRe.test(r.name) && String(r.description || '').length >= 15).map((r) => {\n  const ageDays = Math.max(1, (nowMs - new Date(r.created_at).getTime()) / 86400000);\n  const daysSincePush = Math.max(0, (nowMs - new Date(r.pushed_at).getTime()) / 86400000);\n  const velocity = r.stargazers_count / Math.pow(ageDays, 0.72);\n  const youthBonus = ageDays < 90 ? 1.65 : ageDays < 365 ? 1.25 : 1.0;\n  const freshBonus = daysSincePush < 7 ? 1.25 : daysSincePush < 21 ? 1.1 : 0.9;\n  const langBonus = r.language ? 1.15 : 0.7;\n  const viralScore = velocity * youthBonus * freshBonus * langBonus;\n  return { full_name: r.full_name, name: r.name, stars: r.stargazers_count, language: r.language, description: r.description, html_url: r.html_url, viralScore: Number(viralScore.toFixed(2)) };\n}).sort((a, b) => b.viralScore - a.viralScore);\nif (!scored.length) throw new Error('No qualifying tool repos found in bucket');\nreturn [{ json: scored[0] }];"
+        "jsCode": "const items = Array.isArray($input.first()?.json?.items) ? $input.first().json.items : [];\nconst postedSet = new Set($('Select Rotating Cloud Search Bucket').first()?.json?.postedKeys || []);\nconst nonToolRe = /^(awesome[-_]|roadmap|interview|books|cheatsheet|tutorial)/i;\nconst nowMs = Date.now();\nconst scored = items.filter((r) => {\n  const slug = 'github-' + String(r.full_name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');\n  return !r.archived && !r.disabled && !r.fork && !postedSet.has(slug) && !nonToolRe.test(r.name) && String(r.description || '').length >= 15;\n}).map((r) => {\n  const slug = 'github-' + String(r.full_name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');\n  const ageDays = Math.max(1, (nowMs - new Date(r.created_at).getTime()) / 86400000);\n  const daysSincePush = Math.max(0, (nowMs - new Date(r.pushed_at).getTime()) / 86400000);\n  const velocity = r.stargazers_count / Math.pow(ageDays, 0.72);\n  const youthBonus = ageDays < 90 ? 1.65 : ageDays < 365 ? 1.25 : 1.0;\n  const freshBonus = daysSincePush < 7 ? 1.25 : daysSincePush < 21 ? 1.1 : 0.9;\n  const langBonus = r.language ? 1.15 : 0.7;\n  const viralScore = velocity * youthBonus * freshBonus * langBonus;\n  return { topicKey: slug, full_name: r.full_name, name: r.name, stars: r.stargazers_count, language: r.language, description: r.description, html_url: r.html_url, viralScore: Number(viralScore.toFixed(2)) };\n}).sort((a, b) => b.viralScore - a.viralScore);\nif (!scored.length) throw new Error('No unposted qualifying tool repos found in bucket');\nreturn [{ json: scored[0] }];"
       },
       "id": "gh-score-01",
-      "name": "Score Viral Velocity & Filter Non-Tools",
+      "name": "Score Viral Velocity & Deduplicate Unposted",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [980, 300]
+      "position": [1120, 300]
     },
     {
       "parameters": {
@@ -74,26 +92,32 @@
         "headerParameters": {
           "parameters": [
             { "name": "Accept", "value": "application/vnd.github.raw+json" },
-            { "name": "User-Agent", "value": "ViralOmniStudio-GitHubRadar/2.0" }
+            { "name": "User-Agent", "value": "ViralOmniStudio-GitHubRadar/2.1" }
           ]
         },
         "options": {
-          "timeout": 15000
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "readmeText"
+            }
+          }
         }
       },
       "id": "gh-readme-01",
       "name": "Fetch Live Repository README (Zero Hallucination)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1240, 300],
+      "position": [1360, 300],
       "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ 'Ground strictly in this GitHub tool metadata + live README excerpt (max 7000 chars) and produce 2-slide gpt-image-2 1024x1024 prompts (6 Dynamic Visual Archetypes + [GESER CARA PAKAI ->] + [SIMPAN UNTUK SPRINT TIM]) plus zero-link Indonesian caption & 15s delayed first comment:\\nRepo: ' + JSON.stringify($('Score Viral Velocity & Filter Non-Tools').first().json) + '\\nREADME:\\n' + String($json.data || '').slice(0, 7000) }}",
+        "text": "={{ 'Ground strictly in this GitHub tool metadata + live README excerpt (max 7000 chars) and produce 2-slide gpt-image-2 1024x1024 prompts (6 Dynamic Visual Archetypes + [GESER CARA PAKAI ->] + [SIMPAN UNTUK SPRINT TIM]) plus zero-link Indonesian caption & 15s delayed first comment:\\nRepo: ' + JSON.stringify($('Score Viral Velocity & Deduplicate Unposted').first().json) + '\\nREADME:\\n' + String($json.readmeText || '').slice(0, 7000) }}",
         "options": {
-          "systemMessage": "You are a Principal Engineering Viral Creative Director. Classify into CLI_TERMINAL, AI_AGENT_NEURAL, MEDIA_CREATIVE, INFRA_DATABASE, CYBER_SECURITY, or WEB_SAAS_FRONTEND. Output strict JSON: { archetype, slide1Prompt, slide2Prompt, cleanCaption, firstComment, installCmd }. Zero URLs in cleanCaption, zero em-dashes, zero buzzwords.",
+          "systemMessage": "You are a Principal Engineering Viral Creative Director. Classify into CLI_TERMINAL, AI_AGENT_NEURAL, MEDIA_CREATIVE, INFRA_DATABASE, CYBER_SECURITY, or WEB_SAAS_FRONTEND. Output raw JSON only (no markdown fences): { \"archetype\": \"...\", \"slide1Prompt\": \"...\", \"slide2Prompt\": \"...\", \"cleanCaption\": \"...\", \"firstComment\": \"...\", \"installCmd\": \"...\" }. Zero URLs in cleanCaption, zero em-dashes, zero buzzwords.",
           "needsFallback": false
         }
       },
@@ -101,7 +125,7 @@
       "name": "Direct 2-Slide Infographic & Copy Package",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.7,
-      "position": [1520, 300]
+      "position": [1620, 300]
     },
     {
       "parameters": {
@@ -120,7 +144,42 @@
       "name": "Claude Opus 4.6 GitHub Director",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.3,
-      "position": [1520, 520],
+      "position": [1620, 520],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OneProvider AI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = String($input.first()?.json?.output || '{}').replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\nconst parsed = JSON.parse(raw);\nif (!parsed.slide1Prompt || !parsed.slide2Prompt) {\n  throw new Error('Missing slide1Prompt or slide2Prompt from Claude Opus 4.6 output');\n}\nconst repo = $('Score Viral Velocity & Deduplicate Unposted').first().json;\nreturn [{ json: { ...repo, ...parsed, cleanCaption: String(parsed.cleanCaption || '').replace(/https?:\\/\\/\\S+/gi, '').trim() } }];"
+      },
+      "id": "gh-parse-01",
+      "name": "Parse & Validate 2-Slide Prompts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1880, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.oneprovider.dev/v1/images/generations",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-2', prompt: $json.slide1Prompt, size: '1024x1024', response_format: 'b64_json' }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "gh-img-s1",
+      "name": "Render Slide 1 GPT-Image-2 (1024x1024)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2120, 300],
       "credentials": {
         "openAiApi": {
           "id": "",
@@ -136,35 +195,84 @@
         "nodeCredentialType": "openAiApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-2', prompt: $json.output, size: '1024x1024', response_format: 'b64_json' }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-2', prompt: $('Parse & Validate 2-Slide Prompts').first().json.slide2Prompt, size: '1024x1024', response_format: 'b64_json' }) }}",
         "options": {
           "timeout": 120000
         }
       },
-      "id": "gh-img-01",
-      "name": "Render 1024x1024 GPT-Image-2 Infographic",
+      "id": "gh-img-s2",
+      "name": "Render Slide 2 GPT-Image-2 (1024x1024)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1820, 300],
+      "position": [2360, 300],
       "credentials": {
         "openAiApi": {
           "id": "",
           "name": "OneProvider AI API"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Parse & Validate 2-Slide Prompts').first().json;\nconst b64Slide1 = $('Render Slide 1 GPT-Image-2 (1024x1024)').first()?.json?.data?.[0]?.b64_json;\nconst b64Slide2 = $input.first()?.json?.data?.[0]?.b64_json;\nif (!b64Slide1 || !b64Slide2) {\n  throw new Error('Missing b64_json image payload from gpt-image-2');\n}\nreturn [{\n  json: meta,\n  binary: {\n    slide1: { data: b64Slide1, mimeType: 'image/png', fileName: 'slide1.png' },\n    slide2: { data: b64Slide2, mimeType: 'image/png', fileName: 'slide2.png' }\n  }\n}];"
+      },
+      "id": "gh-pack-01",
+      "name": "Assemble Slide 1 & Slide 2 Binary Package",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2600, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "KCk36YooN4MZakxq",
+          "mode": "id",
+          "cachedResultName": "[02-SOCIAL] Publish Unlimited Meta Graph API v25.0 2-Slide Carousel & Reels"
+        },
+        "options": {}
+      },
+      "id": "gh-pub-meta",
+      "name": "Invoke Unlimited Meta 2-Slide Publisher",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [2840, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO viral_content_log (topic_key, winning_hook, archetype) VALUES ($1, $2, $3) ON CONFLICT (topic_key) DO NOTHING RETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [$('Parse & Validate 2-Slide Prompts').first().json.topicKey, String($('Parse & Validate 2-Slide Prompts').first().json.cleanCaption || '').slice(0, 140), $('Parse & Validate 2-Slide Prompts').first().json.archetype || 'CLI_TERMINAL'] }}"
+        }
+      },
+      "id": "gh-log-pg",
+      "name": "Record Posted Repo to Cloud Postgres Anti-Dup Log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [3080, 300],
+      "credentials": {
+        "postgres": {
+          "id": "",
+          "name": "Railway Cloud Postgres"
+        }
+      }
     }
   ],
   "connections": {
     "Schedule 8-Bucket Radar (08:10, 13:10, 17:10, 20:10 WIB)": {
+      "main": [[{ "node": "Load Posted GitHub Repos from Cloud Postgres", "type": "main", "index": 0 }]]
+    },
+    "Load Posted GitHub Repos from Cloud Postgres": {
       "main": [[{ "node": "Select Rotating Cloud Search Bucket", "type": "main", "index": 0 }]]
     },
     "Select Rotating Cloud Search Bucket": {
       "main": [[{ "node": "Search GitHub Repositories API", "type": "main", "index": 0 }]]
     },
     "Search GitHub Repositories API": {
-      "main": [[{ "node": "Score Viral Velocity & Filter Non-Tools", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Score Viral Velocity & Deduplicate Unposted", "type": "main", "index": 0 }]]
     },
-    "Score Viral Velocity & Filter Non-Tools": {
+    "Score Viral Velocity & Deduplicate Unposted": {
       "main": [[{ "node": "Fetch Live Repository README (Zero Hallucination)", "type": "main", "index": 0 }]]
     },
     "Fetch Live Repository README (Zero Hallucination)": {
@@ -174,7 +282,22 @@
       "ai_languageModel": [[{ "node": "Direct 2-Slide Infographic & Copy Package", "type": "ai_languageModel", "index": 0 }]]
     },
     "Direct 2-Slide Infographic & Copy Package": {
-      "main": [[{ "node": "Render 1024x1024 GPT-Image-2 Infographic", "type": "main", "index": 0 }]]
+      "main": [[{ "node": "Parse & Validate 2-Slide Prompts", "type": "main", "index": 0 }]]
+    },
+    "Parse & Validate 2-Slide Prompts": {
+      "main": [[{ "node": "Render Slide 1 GPT-Image-2 (1024x1024)", "type": "main", "index": 0 }]]
+    },
+    "Render Slide 1 GPT-Image-2 (1024x1024)": {
+      "main": [[{ "node": "Render Slide 2 GPT-Image-2 (1024x1024)", "type": "main", "index": 0 }]]
+    },
+    "Render Slide 2 GPT-Image-2 (1024x1024)": {
+      "main": [[{ "node": "Assemble Slide 1 & Slide 2 Binary Package", "type": "main", "index": 0 }]]
+    },
+    "Assemble Slide 1 & Slide 2 Binary Package": {
+      "main": [[{ "node": "Invoke Unlimited Meta 2-Slide Publisher", "type": "main", "index": 0 }]]
+    },
+    "Invoke Unlimited Meta 2-Slide Publisher": {
+      "main": [[{ "node": "Record Posted Repo to Cloud Postgres Anti-Dup Log", "type": "main", "index": 0 }]]
     }
   },
   "active": false,

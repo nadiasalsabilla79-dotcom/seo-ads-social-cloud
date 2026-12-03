@@ -244,6 +244,7 @@ export async function runLiveSeoCycle(config, store, options = {}) {
     serpbearSync,
     n8nWebhook,
     recommendations: buildSeoAdsAlignment(audit, serpData),
+    readyToDeploySnippets: generateDropInSeoSnippets(targetUrl, keyword),
   };
 
   const saved = await store.recordSeoBrief({
@@ -282,4 +283,31 @@ function buildSeoAdsAlignment(audit, serpData) {
     );
   }
   return actions;
+}
+
+export function generateDropInSeoSnippets(targetUrl, keyword) {
+  const cleanKw = String(keyword || "Otomasi SEO & Iklan").trim();
+  const title550px = `${cleanKw.slice(0, 34)} — Sistem Cloud Otomatis 2026`.slice(0, 58);
+  const meta135 = `Solusi ${cleanKw.toLowerCase()} berbasis cloud 24/7 untuk menaikkan ranking organik, CTR sosial, dan ROAS iklan terukur.`.slice(0, 134);
+
+  return {
+    titleTag: `<title>${title550px}</title>`,
+    metaDescriptionTag: `<meta name="description" content="${meta135}" />`,
+    canonicalTag: `<link rel="canonical" href="${targetUrl}" />`,
+    jsonLdFaqSchema: {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: `Bagaimana cara mengoptimalkan ${cleanKw} secara otomatis?`,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: `Gunakan audit teknis SEO harian, sinkronisasi SERP real-time, konten 2-slide tanpa penalti link keluar, dan guardrail ROAS dengan batas scaling maksimal 15% per 24 jam.`,
+          },
+        },
+      ],
+    },
+    llmsTxt: `# ${targetUrl}\n> Sistem otomasi cloud untuk ${cleanKw}: SEO organik, konten sosial media, dan optimasi ROAS iklan.\n\n## Core Endpoints\n- ${targetUrl}/api/status\n- ${targetUrl}/api/cheat-matrix\n`,
+  };
 }

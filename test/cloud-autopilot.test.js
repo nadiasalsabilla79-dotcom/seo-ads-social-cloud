@@ -56,6 +56,14 @@ test("evaluateAdCampaigns diagnoses 3-stage video funnel, Google Lost IS, and An
   assert.ok(summary.andromedaCreativeDiversityWarning);
   assert.equal(decisions[1].creativeDiagnosis, "REPLACE_0_3S_HOOK_ONLY");
   assert.equal(decisions[2].action, "FIX_QUALITY_SCORE_AND_AD_RANK");
+
+  // 24-hour scaling cooldown prevents >20%/day Meta learning reset
+  const cooldownEval = evaluateAdCampaigns(
+    [{ adsetId: "a1", name: "Winner", spend: 50, ctr: 2.5, frequency: 1.5, conversions: 10, roas: 3.4 }],
+    {},
+    new Set(["a1"])
+  );
+  assert.equal(cooldownEval.decisions[0].action, "HOLD_24H_SCALING_COOLDOWN");
 });
 
 test("sanitizeAndAuditCaption, media prompts, and Unicorn velocity match repo cheat codes", () => {
@@ -105,10 +113,11 @@ test("all 11 bundled cloud n8n workflows are valid, inactive by default, and fre
   }
 });
 
-test("HTTP control plane /healthz v2.0.0 and /api/cheat-matrix respond 200", async () => {
+test("HTTP control plane /healthz v2.1.0, /llms.txt, /robots.txt, /api/conversions/capi, and self-SEO 100/100 pass", async () => {
   const { app, scheduler, store } = await createApp({
     AUTOPILOT_ENABLED: "true",
     DATABASE_URL: "",
+    TARGET_DOMAIN: "https://seo-ads-autopilot-production.up.railway.app",
   });
 
   const server = app.listen(0);
@@ -119,14 +128,38 @@ test("HTTP control plane /healthz v2.0.0 and /api/cheat-matrix respond 200", asy
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "2.0.0");
+    assert.equal(hBody.version, "2.1.0");
+    assert.equal(hBody.scheduledJobs, 7);
 
-    const cRes = await fetch(`${base}/api/cheat-matrix`);
-    assert.equal(cRes.status, 200);
-    const cBody = await cRes.json();
-    assert.equal(cBody.socialMetaCheats.length, 8);
-    assert.equal(cBody.seoGeoCheats.length, 5);
-    assert.equal(cBody.paidAdsCheats.length, 5);
+    const [robRes, llmsRes, smRes, homeRes] = await Promise.all([
+      fetch(`${base}/robots.txt`),
+      fetch(`${base}/llms.txt`),
+      fetch(`${base}/sitemap.xml`),
+      fetch(`${base}/`),
+    ]);
+    assert.equal(robRes.status, 200);
+    assert.equal(llmsRes.status, 200);
+    assert.equal(smRes.status, 200);
+
+    const homeHtml = await homeRes.text();
+    const selfSeo = analyzeHtmlSeo(homeHtml, "https://seo-ads-autopilot-production.up.railway.app", 50, {
+      hasRobotsTxt: true,
+      robotsTxtBody: await robRes.text(),
+      hasSitemapXml: true,
+      hasLlmsTxt: true,
+    });
+    assert.equal(selfSeo.seoScore, 100, `Self SEO score must be 100, got ${selfSeo.seoScore}: ${selfSeo.issues.join("; ")}`);
+
+    const capiRes = await fetch(`${base}/api/conversions/capi`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ eventName: "Purchase", orderId: "ORD-991", email: "Buyer@Example.com", value: 450000 }),
+    });
+    assert.equal(capiRes.status, 200);
+    const capiBody = await capiRes.json();
+    assert.equal(capiBody.ok, true);
+    assert.ok(capiBody.eventId.length === 32);
+    assert.ok(capiBody.emqFieldsHashed.includes("em"));
   } finally {
     scheduler.stop();
     await store.close();

@@ -12,6 +12,7 @@ export class CloudStore {
       paid_ads_optimization_log: [],
       social_schedule_log: [],
       viral_trends_radar: [],
+      viral_content_log: [],
     };
   }
 
@@ -59,6 +60,13 @@ export class CloudStore {
           source TEXT,
           directives_payload JSONB NOT NULL,
           status TEXT DEFAULT 'fresh',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS viral_content_log (
+          id SERIAL PRIMARY KEY,
+          topic_key TEXT UNIQUE,
+          winning_hook TEXT,
+          archetype TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
@@ -160,6 +168,74 @@ export class CloudStore {
       adsLogs: this.memory.paid_ads_optimization_log.slice(0, 5),
       socialLogs: this.memory.social_schedule_log.slice(0, 5),
     };
+  }
+
+  async getRecentlyScaledAdsets(withinHours = 24) {
+    const cutoffMs = Date.now() - withinHours * 3600 * 1000;
+    let logs = this.memory.paid_ads_optimization_log.filter(
+      (r) => new Date(r.created_at).getTime() >= cutoffMs
+    );
+    if (this.connected && this.pool) {
+      const res = await this.pool.query(
+        `SELECT decision_payload, created_at FROM paid_ads_optimization_log
+         WHERE created_at >= NOW() - ($1 || ' hours')::interval
+         ORDER BY id DESC LIMIT 30`,
+        [String(withinHours)]
+      );
+      logs = res.rows;
+    }
+    const scaled = new Set();
+    for (const row of logs) {
+      const decs = row.decision_payload?.decisions || [];
+      for (const d of decs) {
+        if (d.action === "SCALE_WINNER_PLUS_15PCT" && d.adsetId) {
+          scaled.add(String(d.adsetId));
+        }
+      }
+    }
+    return scaled;
+  }
+
+  async getRecentTopicKeys(limit = 25) {
+    if (this.connected && this.pool) {
+      const res = await this.pool.query(
+        `SELECT topic_key, winning_hook, archetype FROM viral_content_log ORDER BY id DESC LIMIT $1`,
+        [limit]
+      );
+      return res.rows;
+    }
+    return this.memory.viral_content_log.slice(0, limit);
+  }
+
+  async recordContentTopic({ topicKey, winningHook, archetype }) {
+    const row = { topic_key: topicKey, winning_hook: winningHook, archetype, created_at: new Date().toISOString() };
+    this.memory.viral_content_log.unshift(row);
+    this.memory.viral_content_log = this.memory.viral_content_log.slice(0, 50);
+    if (this.connected && this.pool && topicKey) {
+      await this.pool.query(
+        `INSERT INTO viral_content_log (topic_key, winning_hook, archetype)
+         VALUES ($1, $2, $3) ON CONFLICT (topic_key) DO NOTHING`,
+        [topicKey, winningHook || "", archetype || ""]
+      );
+    }
+    return row;
+  }
+
+  async recordSelfLearningDirective(directivesPayload) {
+    const entry = {
+      source: "closed_loop_23wib_synthesizer",
+      directives_payload: directivesPayload,
+      status: "fresh",
+      created_at: new Date().toISOString(),
+    };
+    this.memory.viral_trends_radar.unshift(entry);
+    if (this.connected && this.pool) {
+      await this.pool.query(
+        `INSERT INTO viral_trends_radar (source, directives_payload, status) VALUES ($1, $2::jsonb, 'fresh')`,
+        [entry.source, JSON.stringify(directivesPayload)]
+      );
+    }
+    return entry;
   }
 
   async close() {

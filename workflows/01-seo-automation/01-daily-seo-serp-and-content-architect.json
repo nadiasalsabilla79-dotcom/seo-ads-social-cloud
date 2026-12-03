@@ -21,7 +21,7 @@
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "seo-autopilot",
+        "path": "seo-opus-architect",
         "responseMode": "onReceived",
         "options": {}
       },

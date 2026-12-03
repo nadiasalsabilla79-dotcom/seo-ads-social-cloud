@@ -12,6 +12,7 @@ import {
   computeViralVelocityScore,
 } from "./cheatCodesEngine.js";
 import { listBundledWorkflows, bootstrapWorkflowsToN8n } from "./n8nBootstrap.js";
+import { relayMetaConversionsApi } from "./capiEngine.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
 
@@ -45,7 +46,7 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "2.0.0",
+      version: "2.1.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       llmStandard: config.claudeModel,
@@ -54,6 +55,63 @@ export async function createApp(customEnv = process.env) {
       scheduledJobs: scheduler.jobs.length,
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.get("/robots.txt", (_req, res) => {
+    res.type("text/plain").send(
+      [
+        "User-agent: *",
+        "Allow: /",
+        "User-agent: OAI-SearchBot",
+        "Allow: /",
+        "User-agent: GPTBot",
+        "Allow: /",
+        "User-agent: ClaudeBot",
+        "Allow: /",
+        "User-agent: PerplexityBot",
+        "Allow: /",
+        `Sitemap: ${config.targetDomain}/sitemap.xml`,
+      ].join("\n")
+    );
+  });
+
+  app.get("/llms.txt", (_req, res) => {
+    res.type("text/plain").send(
+      `# Cloud SEO, Social Media & Paid Ads Autopilot\n` +
+        `> 100% Railway Cloud automation engine unifying Technical SEO/GEO, 8-pillar Social Media publishing, and Meta/Google/TikTok ROAS Guardrails.\n\n` +
+        `- Health: ${config.targetDomain}/healthz\n` +
+        `- Algorithm Cheat Matrix: ${config.targetDomain}/api/cheat-matrix\n` +
+        `- Bundled Workflows: ${config.targetDomain}/api/workflows\n`
+    );
+  });
+
+  app.get("/sitemap.xml", (_req, res) => {
+    const now = new Date().toISOString();
+    res.type("application/xml").send(
+      `<?xml version="1.0" encoding="UTF-8"?>` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+        `<url><loc>${config.targetDomain}/</loc><lastmod>${now}</lastmod><priority>1.0</priority></url>` +
+        `</urlset>`
+    );
+  });
+
+  app.get("/og-banner.svg", (_req, res) => {
+    res.type("image/svg+xml").send(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"><rect width="1200" height="630" fill="#080b11"/><text x="80" y="310" fill="#10b981" font-family="sans-serif" font-size="54" font-weight="bold">Cloud SEO, Social &amp; Paid Ads Autopilot</text></svg>`
+    );
+  });
+
+  app.post("/api/conversions/capi", requireTokenIfConfigured, async (req, res) => {
+    try {
+      const out = await relayMetaConversionsApi(config, {
+        ...req.body,
+        ip: req.body?.ip || req.ip,
+        userAgent: req.body?.userAgent || req.headers["user-agent"],
+      });
+      res.json(out);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   app.get("/api/cheat-matrix", (_req, res) => {

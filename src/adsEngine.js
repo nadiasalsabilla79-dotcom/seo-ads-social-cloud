@@ -1,4 +1,4 @@
-export function evaluateAdCampaigns(campaigns = [], rules = {}) {
+export function evaluateAdCampaigns(campaigns = [], rules = {}, recentlyScaledSet = new Set()) {
   const minRoas = Number(rules.minRoas ?? 1.2);
   const scaleRoas = Number(rules.scaleRoas ?? 2.8);
   const maxZeroConvSpend = Number(rules.maxZeroConvSpend ?? 15);
@@ -54,7 +54,8 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
       creativeDiagnosis = "LANDING_PAGE_SPEED_OR_CAPI_MISMATCH";
     }
 
-    // Budget & Bid Action Decision
+    const adsetKey = String(c.adsetId || c.adset_id || c.id || "unknown");
+    // Budget & Bid Action Decision (with 24h scaling cooldown to prevent >20%/day Meta learning reset)
     if (spend >= maxZeroConvSpend && conversions === 0 && roas < minRoas) {
       action = "PAUSE_BLEEDING_ADSET";
       budgetDeltaPct = -100;
@@ -72,12 +73,18 @@ export function evaluateAdCampaigns(campaigns = [], rules = {}) {
       budgetDeltaPct = 0;
       reason = `Frequency ${frequency.toFixed(1)} (>= ${maxFatigueFrequency}) + CTR ${ctr.toFixed(2)}% (< ${minCtrPct}%) indicates ad fatigue`;
     } else if (spend >= 20 && roas >= scaleRoas) {
-      action = "SCALE_WINNER_PLUS_15PCT";
-      budgetDeltaPct = 15;
-      reason =
-        budgetLostIsPct && budgetLostIsPct > 20
-          ? `Strong ROAS ${roas.toFixed(2)}x + Budget Lost IS ${budgetLostIsPct}% — scaling +15% safely without resetting learning phase`
-          : `Strong ROAS ${roas.toFixed(2)}x (>= ${scaleRoas}x); scaling +15% safely without resetting Meta learning phase`;
+      if (recentlyScaledSet.has(adsetKey)) {
+        action = "HOLD_24H_SCALING_COOLDOWN";
+        budgetDeltaPct = 0;
+        reason = `ROAS ${roas.toFixed(2)}x strong, but AdSet was already scaled +15% within last 24h — holding to prevent >20% daily jump & Meta learning phase reset`;
+      } else {
+        action = "SCALE_WINNER_PLUS_15PCT";
+        budgetDeltaPct = 15;
+        reason =
+          budgetLostIsPct && budgetLostIsPct > 20
+            ? `Strong ROAS ${roas.toFixed(2)}x + Budget Lost IS ${budgetLostIsPct}% — scaling +15% safely without resetting learning phase`
+            : `Strong ROAS ${roas.toFixed(2)}x (>= ${scaleRoas}x); scaling +15% safely without resetting Meta learning phase`;
+      }
     }
 
     return {
@@ -162,7 +169,30 @@ export async function runPaidAdsOptimizationCycle(config, store, input = {}) {
     }
   }
 
-  const evaluation = evaluateAdCampaigns(campaigns, input.rules || {});
+  const recentlyScaled = store.getRecentlyScaledAdsets ? await store.getRecentlyScaledAdsets(24) : new Set();
+  const evaluation = evaluateAdCampaigns(campaigns, input.rules || {}, recentlyScaled);
+
+  // Optional Live Meta Graph v25.0 AdSet Mutation Enforcement (guarded by ADS_LIVE_MUTATIONS=true)
+  const liveMutationsEnabled = String(process.env.ADS_LIVE_MUTATIONS || "false").toLowerCase() === "true";
+  const maxDailyBudgetCents = Number(process.env.MAX_ADSET_DAILY_BUDGET_CENTS || 50000000);
+  const liveMutations = [];
+  if (liveMutationsEnabled && config.metaAccessToken) {
+    for (const d of evaluation.decisions) {
+      if (d.action === "PAUSE_BLEEDING_ADSET" && d.adsetId !== "unknown") {
+        try {
+          const mRes = await fetch(
+            `https://graph.facebook.com/${config.metaGraphVersion}/${d.adsetId}?status=PAUSED&access_token=${encodeURIComponent(config.metaAccessToken)}`,
+            { method: "POST", signal: AbortSignal.timeout(10000) }
+          );
+          liveMutations.push({ adsetId: d.adsetId, mutation: "PAUSED", ok: mRes.ok, status: mRes.status });
+        } catch (err) {
+          liveMutations.push({ adsetId: d.adsetId, mutation: "PAUSED", ok: false, error: err.message });
+        }
+      } else if (d.action === "SCALE_WINNER_PLUS_15PCT" && d.adsetId !== "unknown") {
+        liveMutations.push({ adsetId: d.adsetId, mutation: "READY_SCALE_15PCT", capCents: maxDailyBudgetCents });
+      }
+    }
+  }
 
   let n8nDispatch = { dispatched: false };
   try {
@@ -177,7 +207,7 @@ export async function runPaidAdsOptimizationCycle(config, store, input = {}) {
     n8nDispatch = { dispatched: false, note: err.message };
   }
 
-  const payload = { source, ...evaluation, n8nDispatch };
+  const payload = { source, ...evaluation, liveMutations, n8nDispatch };
   const saved = await store.recordAdsOptimization({
     platform: input.platform || "meta_ads_v25",
     payload,

@@ -4,8 +4,13 @@ export function renderDashboardHtml(config) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cloud SEO, Social & Paid Ads Autopilot — Railway Cluster</title>
-  <meta name="description" content="100% Cloud Automation Control Plane untuk SEO, Konten Sosial Media, dan Paid Ads Guardrail di Railway + GitHub." />
+  <title>Cloud SEO, Social &amp; Paid Ads Autopilot Hub 2026</title>
+  <meta name="description" content="Platform cloud otomatis 24/7 untuk audit SEO/GEO, penjadwalan konten sosial media, dan optimasi ROAS iklan di Railway." />
+  <link rel="canonical" href="${config.targetDomain}" />
+  <meta property="og:title" content="Cloud SEO, Social &amp; Paid Ads Autopilot Hub 2026" />
+  <meta property="og:description" content="100% Cloud Automation Control Plane untuk SEO, Sosial Media, dan Paid Ads Guardrail." />
+  <meta property="og:image" content="${config.targetDomain}/og-banner.svg" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Bagaimana cara kerja otomasi SEO dan Paid Ads di Cloud Autopilot?","acceptedAnswer":{"@type":"Answer","text":"Sistem mengaudit SEO & 12 AI crawler setiap 05:30 WIB, mempublikasikan 8 pilar konten sosial tanpa penalti link, dan menjaga ROAS iklan dengan cooldown scaling 24 jam."}}]}</script>
   <style>
     :root {
       --bg: #080b11;
@@ -129,7 +134,7 @@ export function renderDashboardHtml(config) {
     </div>
 
     <div class="card">
-      <h3>Jadwal Cron Cloud Otomatis (${config.cronTimezone}) &amp; Status Cluster</h3>
+      <h2 style="font-size:16px;margin-bottom:8px">Bagaimana Cara Kerja Jadwal Cron Cloud Otomatis (${config.cronTimezone})?</h2>
       <pre id="clusterOut">Memuat status live cluster...</pre>
     </div>
   </div>

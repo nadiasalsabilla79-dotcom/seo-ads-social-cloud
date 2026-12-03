@@ -1,4 +1,5 @@
 import { buildMediaCheatPrompts, sanitizeAndAuditCaption } from "./cheatCodesEngine.js";
+import { buildUtmUrl } from "./capiEngine.js";
 
 export const EIGHT_ROTATING_PILLARS = [
   {
@@ -70,8 +71,26 @@ export function selectPillarForSlot(date = new Date(), slotIndex = 0) {
 export async function runSocialCadenceSlot(config, store, options = {}) {
   const slotIndex = Number(options.slotIndex ?? 0);
   const slotName = options.slotName || ["07:07_WIB", "12:07_WIB", "18:07_WIB", "21:07_WIB"][slotIndex % 4];
-  const selected = selectPillarForSlot(new Date(), slotIndex);
+  let selected = selectPillarForSlot(new Date(), slotIndex);
   const keyword = options.keyword || config.primaryKeywords[slotIndex % config.primaryKeywords.length];
+
+  // Law #3 Hard Anti-Duplication Memory (check last 25 viral_content_log entries)
+  const recentTopics = store.getRecentTopicKeys ? await store.getRecentTopicKeys(25) : [];
+  const usedKeys = new Set(recentTopics.map((r) => r.topic_key));
+  const daySlug = new Date().toISOString().slice(0, 10);
+  let topicKey = `${daySlug}-p${selected.index}-${keyword.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 28)}`;
+  if (usedKeys.has(topicKey)) {
+    const nextIdx = (selected.index + 1) % EIGHT_ROTATING_PILLARS.length;
+    selected = EIGHT_ROTATING_PILLARS[nextIdx];
+    topicKey = `${daySlug}-p${selected.index}-${slotName.toLowerCase()}`;
+  }
+
+  const trackedFirstCommentUrl = buildUtmUrl(config.targetDomain, {
+    source: "facebook_ig",
+    medium: "organic_first_comment",
+    campaign: `pillar_${selected.index}`,
+    content: `${selected.archetype.toLowerCase()}_${slotName.toLowerCase()}`,
+  });
 
   const mediaPrompts = buildMediaCheatPrompts({
     archetype: selected.archetype,
@@ -84,15 +103,26 @@ export async function runSocialCadenceSlot(config, store, options = {}) {
   const draftCopy = sanitizeAndAuditCaption(
     options.rawCaption ||
       `${selected.headline6Words}. Banyak tim membakar budget pada klik dingin tanpa menyatukan data keyword pencarian dan pemenang konten organik. Fokuskan struktur pada ${selected.angle.toLowerCase()}.`,
-    config.targetDomain,
+    trackedFirstCommentUrl,
     `Untuk keyword "${keyword}", apakah tim Anda saat ini lebih mengandalkan SEO organik atau Paid Ads?`
   );
 
+  if (store.recordContentTopic) {
+    await store.recordContentTopic({
+      topicKey,
+      winningHook: selected.headline6Words,
+      archetype: selected.archetype,
+    });
+  }
+
   const brief = {
+    topicKey,
+    recentHistoryChecked: recentTopics.length,
     slotName,
     slotIndex,
     keyword,
     targetDomain: config.targetDomain,
+    trackedFirstCommentUrl,
     ...selected,
     mediaPrompts,
     copyPackage: draftCopy,

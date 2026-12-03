@@ -21,7 +21,7 @@
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "ads-guardrail",
+        "path": "ads-opus-director",
         "responseMode": "onReceived",
         "options": {}
       },

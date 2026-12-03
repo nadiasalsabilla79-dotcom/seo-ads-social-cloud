@@ -58,6 +58,23 @@ export class CloudAutopilotScheduler {
         cron: "30 8,14,20 * * *",
         handler: () => runPaidAdsOptimizationCycle(this.config, this.store),
       },
+      {
+        id: "nightly_closed_loop_attribution",
+        label: "Nightly Closed-Loop SEO + Ads + Social Attribution Synthesizer (23:00 WIB)",
+        cron: "0 23 * * *",
+        handler: async () => {
+          const summary = await this.store.recentSummary();
+          const topSeo = summary.seoBriefs?.[0] || null;
+          const topAds = summary.adsLogs?.[0] || null;
+          await this.store.recordSelfLearningDirective({
+            synthesizedAt: new Date().toISOString(),
+            latestSeoScore: topSeo?.seo_score ?? null,
+            latestKeyword: topSeo?.keyword ?? this.config.primaryKeywords[0],
+            latestAdsSummary: topAds?.decision_payload?.summary ?? null,
+            nextDayDirective: "Prioritaskan keyword high-intent organik ke hook Slide 1 & tahan scaling AdSet dalam cooldown 24 jam.",
+          });
+        },
+      },
     ];
 
     for (const def of definitions) {

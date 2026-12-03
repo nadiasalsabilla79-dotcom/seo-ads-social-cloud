@@ -13,7 +13,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const prompt = String($input.first()?.json?.videoPrompt || '').trim();\nif (!prompt || prompt.length < 20) {\n  throw new Error('Zero-Fallback Contract Violation: videoPrompt missing or < 20 chars');\n}\nreturn [{ json: { ...$input.first().json, videoPrompt: prompt } }];"
+        "jsCode": "const prompt = String($input.first()?.json?.videoPrompt || '').trim();\nif (!prompt || prompt.length < 20) {\n  throw new Error('Zero-Fallback Contract Violation: videoPrompt missing or < 20 chars');\n}\nreturn [{ json: { ...$input.first().json, videoPrompt: prompt, pollAttempt: 0 } }];"
       },
       "id": "kl-val-01",
       "name": "Validate Kling Video Prompt (Zero Fallback)",
@@ -60,7 +60,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "={{ 'https://api.oneprovider.dev/v1/videos/generations/' + ($json.request_id || $json.id) }}",
+        "url": "={{ 'https://api.oneprovider.dev/v1/videos/generations/' + ($('Submit Kling 3.0 10s 720p Render').first().json.request_id || $('Submit Kling 3.0 10s 720p Render').first().json.id) }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "openAiApi",
         "options": {
@@ -78,6 +78,16 @@
           "name": "OneProvider AI API"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "const prevAttempt = Number($('Wait 20s Cloud Poll Interval').first()?.json?.pollAttempt || 0) + 1;\nconst body = $input.first().json || {};\nconst st = String(body.status || '').toLowerCase();\nif (['failed', 'error', 'canceled', 'cancelled'].includes(st)) {\n  throw new Error(`Kling 3.0 render failed upstream with status=${st}: ${body.error || ''}`);\n}\nif (prevAttempt > 20 && st !== 'completed') {\n  throw new Error(`Kling 3.0 poll timeout exceeded 20 attempts (400s); last status=${st}`);\n}\nreturn [{ json: { ...body, pollAttempt: prevAttempt } }];"
+      },
+      "id": "kl-guard-01",
+      "name": "Guard Kling Poll Failure & Max 20 Attempts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1420, 300]
     },
     {
       "parameters": {
@@ -106,7 +116,7 @@
       "name": "Is Kling Video Completed",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1420, 300]
+      "position": [1660, 300]
     },
     {
       "parameters": {
@@ -124,17 +134,17 @@
       "name": "Download Cloud H264 MP4 Stream",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1660, 220]
+      "position": [1900, 220]
     },
     {
       "parameters": {
-        "jsCode": "const item = $input.first();\nconst reqId = $('Poll Kling 3.0 Generation Status').first()?.json?.id || 'kling3';\nif (item.binary?.data) {\n  item.binary.data.fileName = `${reqId}.mp4`;\n  item.binary.data.mimeType = 'video/mp4';\n}\nreturn [item];"
+        "jsCode": "const item = $input.first();\nconst reqId = $('Submit Kling 3.0 10s 720p Render').first()?.json?.request_id || $('Submit Kling 3.0 10s 720p Render').first()?.json?.id || 'kling3';\nif (item.binary?.data) {\n  item.binary.data.fileName = `${reqId}.mp4`;\n  item.binary.data.mimeType = 'video/mp4';\n}\nreturn [item];"
       },
       "id": "kl-norm-01",
       "name": "Set Kling MP4 Filename & MimeType",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1900, 220]
+      "position": [2140, 220]
     }
   ],
   "connections": {
@@ -151,6 +161,9 @@
       "main": [[{ "node": "Poll Kling 3.0 Generation Status", "type": "main", "index": 0 }]]
     },
     "Poll Kling 3.0 Generation Status": {
+      "main": [[{ "node": "Guard Kling Poll Failure & Max 20 Attempts", "type": "main", "index": 0 }]]
+    },
+    "Guard Kling Poll Failure & Max 20 Attempts": {
       "main": [[{ "node": "Is Kling Video Completed", "type": "main", "index": 0 }]]
     },
     "Is Kling Video Completed": {

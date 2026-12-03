@@ -60,7 +60,7 @@
       "name": "Upload Slide 1 Unpublished (source:slide1)",
       "type": "n8n-nodes-base.facebookGraphApi",
       "typeVersion": 1,
-      "position": [700, 220],
+      "position": [680, 220],
       "onError": "continueErrorOutput",
       "credentials": {
         "facebookGraphApi": {
@@ -68,6 +68,16 @@
           "name": "Facebook Graph API"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "const origBinary = $('Execute Unlimited Meta Publisher').first()?.binary || {};\nif (!origBinary.slide2) {\n  throw new Error('Missing binary.slide2 on Execute Unlimited Meta Publisher input');\n}\nreturn [{ json: { mediaId1: $input.first().json.id }, binary: { slide2: origBinary.slide2 } }];"
+      },
+      "id": "mg-attach-s2",
+      "name": "Attach Slide 2 Binary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 220]
     },
     {
       "parameters": {
@@ -89,7 +99,7 @@
       "name": "Upload Slide 2 Unpublished (source:slide2)",
       "type": "n8n-nodes-base.facebookGraphApi",
       "typeVersion": 1,
-      "position": [960, 220],
+      "position": [1160, 220],
       "onError": "continueErrorOutput",
       "credentials": {
         "facebookGraphApi": {
@@ -108,7 +118,7 @@
           "queryParameters": {
             "parameter": [
               { "name": "message", "value": "={{ $('Execute Unlimited Meta Publisher').first().json.cleanCaption || '' }}" },
-              { "name": "attached_media[0]", "value": "={{ JSON.stringify({ media_fbid: $('Upload Slide 1 Unpublished (source:slide1)').first().json.id }) }}" },
+              { "name": "attached_media[0]", "value": "={{ JSON.stringify({ media_fbid: $('Attach Slide 2 Binary').first().json.mediaId1 }) }}" },
               { "name": "attached_media[1]", "value": "={{ JSON.stringify({ media_fbid: $json.id }) }}" },
               { "name": "published", "value": "true" }
             ]
@@ -119,7 +129,7 @@
       "name": "Publish 2-Slide Carousel Feed (Zero Link Penalty)",
       "type": "n8n-nodes-base.facebookGraphApi",
       "typeVersion": 1,
-      "position": [1220, 220],
+      "position": [1400, 220],
       "onError": "continueErrorOutput",
       "credentials": {
         "facebookGraphApi": {
@@ -137,7 +147,7 @@
       "name": "Wait 15s Before First Comment",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [1460, 220]
+      "position": [1640, 220]
     },
     {
       "parameters": {
@@ -157,7 +167,7 @@
       "name": "Post Delayed First Comment & Polarizing Question",
       "type": "n8n-nodes-base.facebookGraphApi",
       "typeVersion": 1,
-      "position": [1700, 220],
+      "position": [1880, 220],
       "onError": "continueErrorOutput",
       "credentials": {
         "facebookGraphApi": {
@@ -165,6 +175,16 @@
           "name": "Facebook Graph API"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "const postId = $('Publish 2-Slide Carousel Feed (Zero Link Penalty)').first().json.id;\nreturn [{ json: { ok: true, publishMode: 'facebook_graph_unlimited', format: 'carousel_2slide', postId, postUrl: `https://www.facebook.com/${postId}`, commentId: $json.id || null } }];"
+      },
+      "id": "mg-ok-car",
+      "name": "Format Carousel Success Contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2120, 220]
     },
     {
       "parameters": {
@@ -188,7 +208,7 @@
       "name": "Upload Kling MP4 Reel (source:data)",
       "type": "n8n-nodes-base.facebookGraphApi",
       "typeVersion": 1,
-      "position": [700, 460],
+      "position": [680, 460],
       "onError": "continueErrorOutput",
       "credentials": {
         "facebookGraphApi": {
@@ -206,7 +226,7 @@
       "name": "Wait 20s Before Video First Comment",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [960, 460]
+      "position": [920, 460]
     },
     {
       "parameters": {
@@ -226,7 +246,7 @@
       "name": "Post Video First Comment & Discussion Hook",
       "type": "n8n-nodes-base.facebookGraphApi",
       "typeVersion": 1,
-      "position": [1220, 460],
+      "position": [1160, 460],
       "onError": "continueErrorOutput",
       "credentials": {
         "facebookGraphApi": {
@@ -237,13 +257,23 @@
     },
     {
       "parameters": {
+        "jsCode": "const videoId = $('Upload Kling MP4 Reel (source:data)').first().json.id;\nreturn [{ json: { ok: true, publishMode: 'facebook_graph_unlimited', format: 'reel_video', postId: videoId, postUrl: `https://www.facebook.com/reel/${videoId}`, commentId: $json.id || null } }];"
+      },
+      "id": "mg-ok-vid",
+      "name": "Format Video Success Contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 460]
+    },
+    {
+      "parameters": {
         "jsCode": "return [{ json: { ok: false, error: 'facebook_graph_publish_failed', publishMode: 'facebook_graph_unlimited', message: $json.error?.message || 'Meta Graph API v25.0 upload error' } }];"
       },
       "id": "mg-err-01",
       "name": "Format Meta Publish Error Contract",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1460, 620]
+      "position": [1640, 620]
     }
   ],
   "connections": {
@@ -258,9 +288,12 @@
     },
     "Upload Slide 1 Unpublished (source:slide1)": {
       "main": [
-        [{ "node": "Upload Slide 2 Unpublished (source:slide2)", "type": "main", "index": 0 }],
+        [{ "node": "Attach Slide 2 Binary", "type": "main", "index": 0 }],
         [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
       ]
+    },
+    "Attach Slide 2 Binary": {
+      "main": [[{ "node": "Upload Slide 2 Unpublished (source:slide2)", "type": "main", "index": 0 }]]
     },
     "Upload Slide 2 Unpublished (source:slide2)": {
       "main": [
@@ -279,7 +312,7 @@
     },
     "Post Delayed First Comment & Polarizing Question": {
       "main": [
-        [],
+        [{ "node": "Format Carousel Success Contract", "type": "main", "index": 0 }],
         [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
       ]
     },
@@ -294,7 +327,7 @@
     },
     "Post Video First Comment & Discussion Hook": {
       "main": [
-        [],
+        [{ "node": "Format Video Success Contract", "type": "main", "index": 0 }],
         [{ "node": "Format Meta Publish Error Contract", "type": "main", "index": 0 }]
       ]
     }
