@@ -129,16 +129,17 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "5.1.0");
+    assert.equal(hBody.version, "5.2.0");
     assert.equal(hBody.authProtected, true);
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
 
-    // Verify Visual Ad Upload Studio (/ads-studio), QR SVG endpoint (/api/qr), and campaigns feed
-    const [studioRes, qrRes, campRes] = await Promise.all([
+    // Verify Visual Ad Upload Studio (/ads-studio), QR SVG endpoint (/api/qr), Meta status, and campaigns feed
+    const [studioRes, qrRes, campRes, metaRes] = await Promise.all([
       fetch(`${base}/ads-studio`),
       fetch(`${base}/api/qr?url=${encodeURIComponent("https://muse.deepocean.studio")}`),
       fetch(`${base}/api/ads/campaigns`),
+      fetch(`${base}/api/meta/status`),
     ]);
     assert.equal(studioRes.status, 200);
     const studioHtml = await studioRes.text();
@@ -147,6 +148,10 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     assert.ok((qrRes.headers.get("content-type") || "").includes("image/svg+xml"));
     assert.ok((await qrRes.text()).includes("<svg"));
     assert.equal(campRes.status, 200);
+    assert.equal(metaRes.status, 200);
+    const metaBody = await metaRes.json();
+    assert.equal(metaBody.ok, true);
+    assert.equal(metaBody.graphVersion, "v25.0");
 
     // Verify unauthorized POST is blocked with 401
     const unauth = await fetch(`${base}/api/conversions/capi`, {
@@ -164,7 +169,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(mcpInit.status, 200);
     const mcpInitBody = await mcpInit.json();
-    assert.equal(mcpInitBody.result.serverInfo.version, "5.1.0");
+    assert.equal(mcpInitBody.result.serverInfo.version, "5.2.0");
 
     const mcpTools = await fetch(`${base}/mcp`, {
       method: "POST",

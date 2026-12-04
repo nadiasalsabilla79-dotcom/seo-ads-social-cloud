@@ -14,6 +14,7 @@ export class CloudStore {
       viral_trends_radar: [],
       viral_content_log: [],
       ad_uploaded_campaigns: [],
+      cloud_runtime_settings: {},
     };
   }
 
@@ -86,6 +87,11 @@ export class CloudStore {
           status TEXT DEFAULT 'queued_ready',
           meta_payload JSONB,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS cloud_runtime_settings (
+          setting_key TEXT PRIMARY KEY,
+          setting_value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
       this.connected = true;
@@ -309,6 +315,33 @@ export class CloudStore {
       return res.rows;
     }
     return this.memory.ad_uploaded_campaigns.slice(0, limit);
+  }
+
+  async saveRuntimeSetting(key, valueObj) {
+    this.memory.cloud_runtime_settings[key] = valueObj;
+    if (this.connected && this.pool) {
+      await this.pool.query(
+        `INSERT INTO cloud_runtime_settings (setting_key, setting_value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW()`,
+        [key, JSON.stringify(valueObj)]
+      );
+    }
+    return valueObj;
+  }
+
+  async getRuntimeSetting(key) {
+    if (this.connected && this.pool) {
+      const res = await this.pool.query(
+        `SELECT setting_value FROM cloud_runtime_settings WHERE setting_key = $1 LIMIT 1`,
+        [key]
+      );
+      if (res.rows[0]?.setting_value) {
+        this.memory.cloud_runtime_settings[key] = res.rows[0].setting_value;
+        return res.rows[0].setting_value;
+      }
+    }
+    return this.memory.cloud_runtime_settings[key] || null;
   }
 
   async pingPostgres() {

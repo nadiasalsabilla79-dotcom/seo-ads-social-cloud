@@ -278,7 +278,7 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "5.1.0" },
+        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "5.2.0" },
       },
     };
   }

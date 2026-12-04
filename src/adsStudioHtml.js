@@ -94,6 +94,38 @@ export function renderAdsStudioHtml(config, studioToken = "") {
       </div>
     </header>
 
+    <div class="card" style="margin-bottom:22px;border-color:#1e3a5f">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
+        <div>
+          <h2 style="margin:0">0. Status &amp; Koneksi Live Meta Graph + Ads Manager API (v25.0)</h2>
+          <p class="sub" id="metaStatusLine">Memeriksa status koneksi ke graph.facebook.com/v25.0...</p>
+        </div>
+        <button class="btn-sec" onclick="toggleMetaForm()">Atur / Hubungkan Token Meta API</button>
+      </div>
+      <div id="metaConfigForm" style="display:none;padding-top:12px;border-top:1px solid var(--border)">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div>
+            <label>Meta System User / Page Access Token (EAA...)</label>
+            <input id="metaToken" type="password" placeholder="EAA..." />
+          </div>
+          <div>
+            <label>Facebook Page ID (Wajib untuk Post &amp; Ads)</label>
+            <input id="metaPageId" placeholder="Contoh: 118446843345930" />
+          </div>
+          <div>
+            <label>Meta Ad Account ID (Ads Manager)</label>
+            <input id="metaAdAccountId" placeholder="Contoh: act_1234567890" />
+          </div>
+          <div>
+            <label>Instagram Business User ID &amp; Pixel ID (Opsional, pisahkan koma)</label>
+            <input id="metaIgAndPixel" placeholder="IG_USER_ID, PIXEL_ID" />
+          </div>
+        </div>
+        <button class="btn" style="max-width:340px" onclick="saveMetaConnection()">Simpan &amp; Verifikasi Live ke Meta v25.0</button>
+        <pre id="metaVerifyOut" style="display:none"></pre>
+      </div>
+    </div>
+
     <div class="layout">
       <div class="card">
         <h2>1. Upload Kreatif &amp; Detail Kampanye</h2>
@@ -306,6 +338,51 @@ export function renderAdsStudioHtml(config, studioToken = "") {
       }).join('');
     }
 
+    function toggleMetaForm() {
+      const f = document.getElementById('metaConfigForm');
+      f.style.display = f.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function checkMetaStatus() {
+      try {
+        const res = await fetch('/api/meta/status');
+        const m = await res.json();
+        const el = document.getElementById('metaStatusLine');
+        if (m.connected) {
+          const idName = m.checks?.identity?.name || m.checks?.identity?.id || 'Verified';
+          const pageInfo = m.pageId ? (' • Page: ' + m.pageId) : '';
+          const acctInfo = m.adAccountId ? (' • Ads: ' + m.adAccountId) : '';
+          el.innerHTML = '<span style="color:#10b981;font-weight:700">TERHUBUNG LIVE (200 OK)</span> — Akun: ' + idName + pageInfo + acctInfo;
+        } else {
+          el.innerHTML = '<span style="color:#f59e0b;font-weight:700">BELUM TERHUBUNG KE AKUN META ANDA</span> — Mesin Meta v25.0 siap 100%, klik tombol di kanan untuk memasukkan Token Meta (EAA...), Page ID &amp; Ad Account ID.';
+        }
+      } catch (e) {
+        document.getElementById('metaStatusLine').textContent = 'Gagal memuat status Meta: ' + e.message;
+      }
+    }
+
+    async function saveMetaConnection() {
+      const out = document.getElementById('metaVerifyOut');
+      out.style.display = 'block';
+      out.textContent = 'Memverifikasi token langsung ke https://graph.facebook.com/v25.0/me ...';
+      const parts = document.getElementById('metaIgAndPixel').value.split(',').map(s => s.trim());
+      const res = await fetch('/api/meta/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Studio-Token': STUDIO_TOKEN },
+        body: JSON.stringify({
+          metaAccessToken: document.getElementById('metaToken').value.trim(),
+          metaPageId: document.getElementById('metaPageId').value.trim(),
+          metaAdAccountId: document.getElementById('metaAdAccountId').value.trim(),
+          metaIgUserId: parts[0] || '',
+          metaPixelId: parts[1] || ''
+        })
+      });
+      const data = await res.json();
+      out.textContent = JSON.stringify(data, null, 2);
+      await checkMetaStatus();
+    }
+
+    checkMetaStatus();
     loadCampaigns();
   </script>
 </body>

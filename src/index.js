@@ -24,6 +24,7 @@ import {
   createShlinkShortUrl,
 } from "./meshBridge.js";
 import { uploadAdCreativeToMinio } from "./s3MinioClient.js";
+import { verifyMetaConnection, publishAdToMetaApis } from "./metaPublisher.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
 import { renderAdsStudioHtml } from "./adsStudioHtml.js";
@@ -32,6 +33,17 @@ export async function createApp(customEnv = process.env) {
   const config = loadConfig(customEnv);
   const store = new CloudStore(config.databaseUrl);
   const dbState = await store.init();
+
+  // Restore saved Meta API credentials from Cloud Postgres if previously connected via /ads-studio
+  const savedMeta = await store.getRuntimeSetting("meta_api_config");
+  if (savedMeta) {
+    if (savedMeta.metaAccessToken && !config.metaAccessToken) config.metaAccessToken = savedMeta.metaAccessToken;
+    if (savedMeta.metaPageId && !config.metaPageId) config.metaPageId = savedMeta.metaPageId;
+    if (savedMeta.metaAdAccountId && !config.metaAdAccountId) config.metaAdAccountId = savedMeta.metaAdAccountId;
+    if (savedMeta.metaIgUserId) config.metaIgUserId = savedMeta.metaIgUserId;
+    if (savedMeta.metaPixelId) config.metaPixelId = savedMeta.metaPixelId;
+  }
+
   const scheduler = new CloudAutopilotScheduler(config, store);
   scheduler.start();
 
@@ -111,10 +123,11 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "5.1.0",
+      version: "5.2.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       authProtected: Boolean(config.autopilotApiToken),
+      metaApiConfigured: Boolean(config.metaAccessToken),
       llmStandard: config.claudeModel,
       database: dbState.mode,
       timezone: config.cronTimezone,
@@ -293,8 +306,9 @@ export async function createApp(customEnv = process.env) {
 
     res.json({
       ok: true,
-      version: "5.1.0",
+      version: "5.2.0",
       adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
+      metaApiConfigured: Boolean(config.metaAccessToken),
       totalMeshServices: allServices.length,
       allServicesStrict200: all200,
       brands: config.brands,
@@ -304,6 +318,42 @@ export async function createApp(customEnv = process.env) {
       workflowsBundled: listBundledWorkflows().length,
       recent,
     });
+  });
+
+  app.get("/api/meta/status", async (_req, res) => {
+    try {
+      const status = await verifyMetaConnection(config);
+      res.json({ ok: true, ...status });
+    } catch (err) {
+      res.status(500).json({ ok: false, connected: false, error: err.message });
+    }
+  });
+
+  app.post("/api/meta/connect", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const { metaAccessToken, metaPageId, metaAdAccountId, metaIgUserId, metaPixelId } = req.body || {};
+      if (metaAccessToken) config.metaAccessToken = String(metaAccessToken).trim();
+      if (metaPageId !== undefined) config.metaPageId = String(metaPageId).trim();
+      if (metaAdAccountId !== undefined) config.metaAdAccountId = String(metaAdAccountId).trim();
+      if (metaIgUserId !== undefined) config.metaIgUserId = String(metaIgUserId).trim();
+      if (metaPixelId !== undefined) {
+        config.metaPixelId = String(metaPixelId).trim();
+        process.env.META_PIXEL_ID = config.metaPixelId;
+      }
+
+      await store.saveRuntimeSetting("meta_api_config", {
+        metaAccessToken: config.metaAccessToken,
+        metaPageId: config.metaPageId,
+        metaAdAccountId: config.metaAdAccountId,
+        metaIgUserId: config.metaIgUserId || "",
+        metaPixelId: config.metaPixelId || "",
+      });
+
+      const verification = await verifyMetaConnection(config);
+      res.json({ ok: true, savedToCloudPostgres: true, ...verification });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   app.get("/api/ads/campaigns", async (_req, res) => {
@@ -394,7 +444,10 @@ export async function createApp(customEnv = process.env) {
         n8nDispatch = { dispatched: false, note: err.message };
       }
 
-      // 5. Persist in Cloud Postgres (ad_uploaded_campaigns)
+      // 5. Execute Direct Meta Graph v25.0 + Meta Ads Manager v25.0 Publishing (when token connected)
+      const metaPublish = await publishAdToMetaApis(config, launchPayload);
+
+      // 6. Persist in Cloud Postgres (ad_uploaded_campaigns)
       const campaign = await store.recordUploadedAdCampaign({
         brand_domain: brandDomain,
         campaign_name: campaignName,
@@ -407,8 +460,8 @@ export async function createApp(customEnv = process.env) {
         short_url: finalShortUrl,
         media_url: mediaUpload.publicMediaUrl,
         media_mime: mimeType,
-        status: n8nDispatch.ok ? "dispatched_to_n8n" : "stored_on_s3_ready",
-        meta_payload: { copyAudit, shortlink, qrCodeUrl, n8nDispatch },
+        status: metaPublish.executed ? "live_meta_dispatched" : n8nDispatch.ok ? "dispatched_to_n8n" : "stored_on_s3_ready",
+        meta_payload: { copyAudit, shortlink, qrCodeUrl, n8nDispatch, metaPublish },
       });
 
       return res.status(200).json({
@@ -418,6 +471,7 @@ export async function createApp(customEnv = process.env) {
         shortlink,
         qrCodeUrl,
         n8nDispatch,
+        metaPublish,
       });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err.message });
