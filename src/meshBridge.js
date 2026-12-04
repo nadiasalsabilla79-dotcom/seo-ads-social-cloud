@@ -6,6 +6,8 @@ import {
   scanAdPolicyCompliance,
   calculateUnitEconomics,
   fetchLiveMetaCampaigns,
+  diagnoseAllMetaAdAccounts,
+  fetchMetaInsightsBreakdown,
 } from "./proAdsEngine.js";
 
 // 0. Zero-Dependency Native TCP Redis RESP Client (IPv4 + IPv6 Railway Private Mesh)
@@ -295,6 +297,26 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "diagnose_meta_ad_accounts",
+    description: "Inspect billing health, account_status, disable_reason, amount_spent vs spend_cap, and Pixel health across all connected Meta Ad Accounts.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "fetch_meta_insights_breakdown",
+    description: "Fetch granular Meta Ads performance breakdowns by placement, age_gender, hourly, or region.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        adAccountId: { type: "string" },
+        dimension: { type: "string" },
+        datePreset: { type: "string" },
+      },
+    },
+  },
 ];
 
 export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
@@ -307,7 +329,7 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "6.0.0" },
+        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "7.0.0" },
       },
     };
   }
@@ -339,6 +361,10 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       };
     } else if (toolName === "fetch_live_meta_campaigns") {
       data = await fetchLiveMetaCampaigns(config, args.adAccountId || "");
+    } else if (toolName === "diagnose_meta_ad_accounts") {
+      data = await diagnoseAllMetaAdAccounts(config);
+    } else if (toolName === "fetch_meta_insights_breakdown") {
+      data = await fetchMetaInsightsBreakdown(config, args);
     } else {
       return { jsonrpc, id, error: { code: -32601, message: `Unknown tool: ${toolName}` } };
     }

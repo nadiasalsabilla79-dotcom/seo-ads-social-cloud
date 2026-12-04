@@ -503,9 +503,38 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
     const pixelId = String(adPayload.pixelId || metaCfg.metaPixelId || "").trim();
 
     try {
-      // Optional native image upload to /adimages for hash-based creative & DCO support
+      // Optional native image (/adimages) or video (/advideos) upload for hash/video_id creative & DCO support
       let imageHash = null;
-      if (!isVideo && adPayload.cleanBase64) {
+      let videoId = null;
+      let videoThumbUrl = adPayload.thumbnailUrl || `${metaCfg.selfPublicUrl || "https://seo-ads-autopilot-production.up.railway.app"}/og-banner.svg`;
+      if (isVideo && adPayload.mediaUrl) {
+        try {
+          const vidRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/advideos`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              file_url: adPayload.mediaUrl,
+              name: adPayload.fileName || adPayload.campaignName || "cloud-video.mp4",
+              access_token: adsToken,
+            }),
+            signal: AbortSignal.timeout(25000),
+          });
+          const vidBody = await vidRes.json().catch(() => ({}));
+          if (vidRes.ok && vidBody.id) {
+            videoId = String(vidBody.id);
+            const picRes = await fetch(
+              `https://graph.facebook.com/${version}/${encodeURIComponent(videoId)}?fields=picture&access_token=${encodeURIComponent(adsToken)}`,
+              { signal: AbortSignal.timeout(8000) }
+            ).catch(() => null);
+            if (picRes && picRes.ok) {
+              const picBody = await picRes.json().catch(() => ({}));
+              if (picBody.picture) videoThumbUrl = picBody.picture;
+            }
+          }
+        } catch {
+          videoId = null;
+        }
+      } else if (!isVideo && adPayload.cleanBase64) {
         try {
           const cleanB64 = String(adPayload.cleanBase64).replace(/^data:[^;]+;base64,/, "");
           const imgRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/adimages`, {
@@ -526,6 +555,15 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           imageHash = null;
         }
       }
+
+      const cleanWa = adPayload.whatsappNumber
+        ? String(adPayload.whatsappNumber).replace(/\D+/g, "").replace(/^0/, "62")
+        : "";
+      const waTarget =
+        adPayload.useWhatsappLink && cleanWa
+          ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(adPayload.whatsappPrefill || `Halo, saya tertarik dengan promo ${adPayload.campaignName}`)}`
+          : null;
+      const targetUrl = waTarget || adPayload.shortUrl || adPayload.destinationUrl;
 
       const campaignPayload = {
         name: adPayload.campaignName,
@@ -616,16 +654,31 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           };
         }
 
+        const placementPreset = String(adPayload.placementPreset || "ADVANTAGE_PLUS").toUpperCase();
+        if (placementPreset === "REELS_STORIES_ONLY") {
+          targeting.publisher_platforms = ["facebook", "instagram"];
+          targeting.facebook_positions = ["facebook_reels", "story"];
+          targeting.instagram_positions = ["reels", "story"];
+        } else if (placementPreset === "FEEDS_NO_AUDIENCE_NETWORK") {
+          targeting.publisher_platforms = ["facebook", "instagram"];
+          targeting.facebook_positions = ["feed", "facebook_reels"];
+          targeting.instagram_positions = ["stream", "explore", "reels"];
+        }
+
         const titleVariants = (Array.isArray(adPayload.headlineVariants) ? adPayload.headlineVariants : [])
           .map((t) => String(t || "").trim())
           .filter(Boolean);
         const bodyVariants = (Array.isArray(adPayload.primaryTextVariants) ? adPayload.primaryTextVariants : [])
           .map((t) => String(t || "").trim())
           .filter(Boolean);
-        const useDco = Boolean(adPayload.dcoEnabled) && (titleVariants.length > 1 || bodyVariants.length > 1);
+        const useCarousel =
+          String(adPayload.adFormat || "").toUpperCase() === "CAROUSEL" &&
+          Array.isArray(adPayload.carouselCards) &&
+          adPayload.carouselCards.length >= 2;
+        const useDco = !useCarousel && Boolean(adPayload.dcoEnabled) && (titleVariants.length > 1 || bodyVariants.length > 1);
 
         const adsetPayload = {
-          name: `${adPayload.campaignName} - ${useDco ? "DCO Advantage+" : "Pro Targeting"}`,
+          name: `${adPayload.campaignName} - ${useCarousel ? "Carousel Pro" : useDco ? "DCO Advantage+" : "Pro Targeting"}`,
           campaign_id: campBody.id,
           billing_event: "IMPRESSIONS",
           optimization_goal: optimizationGoal,
@@ -653,20 +706,62 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         });
         const adsetBody = await adsetRes.json().catch(() => ({}));
 
-        const targetUrl = adPayload.shortUrl || adPayload.destinationUrl;
         let creativePayload;
-        if (useDco && !isVideo) {
+        if (useCarousel) {
+          creativePayload = {
+            name: `${adPayload.campaignName} Carousel Creative`,
+            object_story_spec: {
+              page_id: pageId,
+              link_data: {
+                link: targetUrl,
+                message: adPayload.cleanPrimaryText,
+                multi_share_end_card: false,
+                child_attachments: adPayload.carouselCards.slice(0, 10).map((card) => ({
+                  name: card.headline || adPayload.headline,
+                  description: card.description || "",
+                  link: card.link || targetUrl,
+                  picture: card.imageUrl || adPayload.mediaUrl,
+                  call_to_action: {
+                    type: adPayload.cta || "SHOP_NOW",
+                    value: { link: card.link || targetUrl },
+                  },
+                })),
+              },
+            },
+            access_token: adsToken,
+          };
+        } else if (useDco) {
           creativePayload = {
             name: `${adPayload.campaignName} DCO Creative`,
             object_story_spec: { page_id: pageId },
             asset_feed_spec: {
-              images: imageHash ? [{ hash: imageHash }] : [{ url: adPayload.mediaUrl }],
+              ...(isVideo && videoId
+                ? { videos: [{ video_id: videoId }] }
+                : { images: imageHash ? [{ hash: imageHash }] : [{ url: adPayload.mediaUrl }] }),
               bodies: (bodyVariants.length ? bodyVariants : [adPayload.cleanPrimaryText]).slice(0, 5).map((text) => ({ text })),
               titles: (titleVariants.length ? titleVariants : [adPayload.headline]).slice(0, 5).map((text) => ({ text })),
               descriptions: [{ text: adPayload.description || adPayload.headline || "Pelajari selengkapnya" }],
               call_to_action_types: [adPayload.cta || "LEARN_MORE"],
               link_urls: [{ website_url: targetUrl }],
               ad_formats: ["AUTOMATIC_FORMAT"],
+            },
+            access_token: adsToken,
+          };
+        } else if (isVideo && videoId) {
+          creativePayload = {
+            name: `${adPayload.campaignName} Video Creative`,
+            object_story_spec: {
+              page_id: pageId,
+              video_data: {
+                video_id: videoId,
+                image_url: videoThumbUrl,
+                title: adPayload.headline,
+                message: adPayload.cleanPrimaryText,
+                call_to_action: {
+                  type: adPayload.cta || "LEARN_MORE",
+                  value: { link: targetUrl },
+                },
+              },
             },
             access_token: adsToken,
           };
@@ -725,8 +820,12 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           budgetMode,
           bidStrategy,
           optimizationGoal,
+          adFormat: useCarousel ? "CAROUSEL" : useDco ? "DCO" : isVideo ? "VIDEO" : "SINGLE_IMAGE",
+          placementPreset,
+          ctwaUrl: waTarget || null,
           dcoEnabled: useDco,
           imageHash,
+          videoId,
           launchMode: adStatus,
           campaignId: campBody.id,
           adsetId: adsetBody.id || null,

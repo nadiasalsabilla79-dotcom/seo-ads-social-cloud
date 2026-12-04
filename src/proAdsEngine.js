@@ -791,7 +791,7 @@ export async function createMetaProAudience(config, payload = {}) {
   return { ok: false, error: `Jenis audience tidak didukung: ${kind}` };
 }
 
-// 8. Competitor Ad Spy & Landing Teardown (SearXNG + OpenSERP + Crawl4AI + Ad Library Links)
+// 8. Competitor Ad Spy & Landing Teardown (SearXNG + OpenSERP + Crawl4AI + Browserless Fallback + Ad Library Links)
 export async function spyCompetitorAds(config, { keyword = "", brandDomain = "" } = {}) {
   const cleanKw = String(keyword || (String(brandDomain).includes("daftarmitra") ? "daftar mitra driver gojek online" : "beli akun chatgpt plus qris")).trim();
   const serp = await handleSerperBridgeSearch(config, { q: cleanKw, page: 1 }).catch(() => ({ organic: [] }));
@@ -802,25 +802,70 @@ export async function spyCompetitorAds(config, { keyword = "", brandDomain = "" 
   let competitorTeardown = null;
 
   if (topCompetitor?.link) {
-    const crawlBase = config?.crawl4aiUrl || "https://crawl4ai-production-295e66a1.up.railway.app";
-    const cHeaders = { "Content-Type": "application/json" };
-    if (config?.crawl4aiToken) cHeaders.Authorization = `Bearer ${config.crawl4aiToken}`;
-    try {
-      const cRes = await graphFetch(
-        `${crawlBase.replace(/\/+$/, "")}/md`,
-        { method: "POST", headers: cHeaders, body: JSON.stringify({ url: topCompetitor.link, f: "fit" }) },
-        10000
-      );
-      if (cRes.ok) {
-        const md = String(cRes.body.markdown || cRes.body.result || "");
-        competitorTeardown = {
-          url: topCompetitor.link,
-          wordCount: md.trim() ? md.trim().split(/\s+/).length : 0,
-          headings: (md.match(/^#{1,3}\s+.+$/gm) || []).slice(0, 8),
-        };
+    const crawlCandidates = [
+      config?.crawl4aiUrl,
+      "https://crawl4ai-production-295e66a1.up.railway.app",
+    ].filter(Boolean);
+
+    for (const cBase of [...new Set(crawlCandidates)]) {
+      const cHeaders = { "Content-Type": "application/json" };
+      if (config?.crawl4aiToken) cHeaders.Authorization = `Bearer ${config.crawl4aiToken}`;
+      try {
+        const cRes = await graphFetch(
+          `${cBase.replace(/\/+$/, "")}/md`,
+          { method: "POST", headers: cHeaders, body: JSON.stringify({ url: topCompetitor.link, f: "fit" }) },
+          9000
+        );
+        if (cRes.ok) {
+          const md = String(cRes.body.markdown || cRes.body.result || "");
+          if (md.trim().length > 40) {
+            competitorTeardown = {
+              engine: "crawl4ai",
+              url: topCompetitor.link,
+              wordCount: md.trim().split(/\s+/).length,
+              headings: (md.match(/^#{1,3}\s+.+$/gm) || []).slice(0, 8),
+            };
+            break;
+          }
+        }
+      } catch {
+        // try next endpoint or Browserless fallback
       }
-    } catch {
-      competitorTeardown = { url: topCompetitor.link, note: "Crawl4AI teardown skipped on timeout" };
+    }
+
+    if (!competitorTeardown && config?.browserlessUrl && config?.browserlessToken) {
+      try {
+        const blRes = await fetch(
+          `${config.browserlessUrl.replace(/\/+$/, "")}/content?token=${encodeURIComponent(config.browserlessToken)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: topCompetitor.link, gotoOptions: { waitUntil: "domcontentloaded", timeout: 10000 } }),
+            signal: AbortSignal.timeout(12000),
+          }
+        );
+        if (blRes.ok) {
+          const domHtml = await blRes.text();
+          const title = (domHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").trim();
+          const headings = [...domHtml.matchAll(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/gi)]
+            .map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
+            .filter(Boolean)
+            .slice(0, 8);
+          const ctaTexts = [...domHtml.matchAll(/<(?:button|a)[^>]*>([\s\S]*?)<\/(?:button|a)>/gi)]
+            .map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
+            .filter((t) => t.length >= 4 && t.length <= 40)
+            .slice(0, 6);
+          competitorTeardown = {
+            engine: "browserless_chromium",
+            url: topCompetitor.link,
+            title,
+            headings,
+            ctaButtons: ctaTexts,
+          };
+        }
+      } catch {
+        competitorTeardown = { url: topCompetitor.link, note: "Crawl4AI & Browserless fallback skipped" };
+      }
     }
   }
 
@@ -841,3 +886,427 @@ export async function spyCompetitorAds(config, { keyword = "", brandDomain = "" 
     competitorTeardown,
   };
 }
+
+// 9. Multi-Account Billing, Spend Cap & Pixel Health Diagnostics
+const STATUS_LABELS = {
+  1: "ACTIVE",
+  2: "DISABLED",
+  3: "UNSETTLED (Pembayaran Tertunggak)",
+  7: "PENDING_RISK_REVIEW",
+  8: "PENDING_SETTLEMENT",
+  9: "IN_GRACE_PERIOD",
+  100: "PENDING_CLOSURE",
+  101: "CLOSED",
+};
+
+export async function diagnoseAllMetaAdAccounts(config) {
+  const token = String(config?.metaAccessToken || "").trim();
+  const version = config?.metaGraphVersion || "v25.0";
+  if (!token) {
+    return { ok: false, error: "META_ACCESS_TOKEN belum terhubung", accounts: [] };
+  }
+
+  const rawIds = [
+    config?.metaAdAccountId,
+    ...(Array.isArray(config?.metaAdAccountsCatalog) ? config.metaAdAccountsCatalog.map((a) => a.id) : []),
+  ]
+    .map(normalizeAcctId)
+    .filter(Boolean);
+  const uniqueIds = [...new Set(rawIds)];
+
+  const encTok = encodeURIComponent(token);
+  const fields = "id,name,account_status,disable_reason,amount_spent,spend_cap,balance,currency,timezone_name,adspixels{id,name,last_fired_time}";
+
+  const checks = await Promise.all(
+    uniqueIds.map(async (acctId) => {
+      const { ok, status, body } = await graphFetch(
+        `https://graph.facebook.com/${version}/${encodeURIComponent(acctId)}?fields=${encodeURIComponent(fields)}&access_token=${encTok}`
+      );
+      if (!ok) {
+        return { id: acctId, ok: false, httpStatus: status, error: body.error?.message || "Diagnostic error" };
+      }
+      const spent = Number(body.amount_spent || 0);
+      const cap = Number(body.spend_cap || 0);
+      const balance = Number(body.balance || 0);
+      const acctStatus = Number(body.account_status || 0);
+      const isSpendCapBlocked = cap > 0 && spent >= cap;
+      const spendCapPct = cap > 0 ? Number(((spent / cap) * 100).toFixed(1)) : 0;
+
+      const alerts = [];
+      if (isSpendCapBlocked) {
+        alerts.push(
+          `BLOCKED_BY_SPEND_CAP: Pengeluaran (${spent.toLocaleString("id-ID")} ${body.currency}) sudah menyentuh 100% batas Spend Cap (${cap.toLocaleString("id-ID")} ${body.currency}). Reset atau hapus Spend Cap agar iklan bisa jalan!`
+        );
+      } else if (cap > 0 && spendCapPct >= 85) {
+        alerts.push(`WARNING_SPEND_CAP: Pemakaian sudah ${spendCapPct}% dari batas Spend Cap.`);
+      }
+      if (acctStatus !== 1) {
+        alerts.push(`ACCOUNT_NOT_ACTIVE: Status ${STATUS_LABELS[acctStatus] || acctStatus} (disable_reason=${body.disable_reason ?? 0}).`);
+      }
+
+      return {
+        id: String(body.id || acctId),
+        ok: true,
+        isDefaultSelected: String(body.id || acctId) === normalizeAcctId(config?.metaAdAccountId),
+        name: body.name || acctId,
+        accountStatus: acctStatus,
+        statusLabel: STATUS_LABELS[acctStatus] || String(acctStatus),
+        disableReason: Number(body.disable_reason || 0),
+        currency: body.currency || "IDR",
+        timezoneName: body.timezone_name || "",
+        amountSpent: spent,
+        spendCap: cap,
+        balance,
+        spendCapPct,
+        isSpendCapBlocked,
+        pixels: (body.adspixels?.data || []).map((px) => ({
+          id: String(px.id || ""),
+          name: px.name || "",
+          lastFiredTime: px.last_fired_time || null,
+        })),
+        alerts,
+      };
+    })
+  );
+
+  return {
+    ok: true,
+    count: checks.length,
+    activeAccountAlertCount: checks.filter((c) => c.isDefaultSelected && c.alerts?.length > 0).length,
+    accounts: checks,
+  };
+}
+
+// 10. Account Spend Cap Reset / Delete / Set
+export async function updateMetaAccountSpendCap(config, { adAccountId = "", action = "RESET", newSpendCapIdr = 0 } = {}) {
+  const token = String(config?.metaAccessToken || "").trim();
+  const version = config?.metaGraphVersion || "v25.0";
+  const acct = normalizeAcctId(adAccountId || config?.metaAdAccountId);
+  const act = String(action || "RESET").toUpperCase();
+
+  if (!token || !acct) {
+    return { ok: false, error: "META_ACCESS_TOKEN atau Ad Account ID kosong" };
+  }
+
+  const payload = { access_token: token };
+  if (act === "DELETE") {
+    payload.spend_cap_action = "DELETE";
+  } else if (act === "RESET") {
+    payload.spend_cap_action = "RESET";
+  } else if (act === "SET") {
+    const capVal = Math.max(100000, Number(newSpendCapIdr || 0));
+    payload.spend_cap = capVal;
+  } else {
+    return { ok: false, error: `Spend cap action tidak dikenal: ${action}` };
+  }
+
+  const { ok, status, body } = await graphFetch(
+    `https://graph.facebook.com/${version}/${encodeURIComponent(acct)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }
+  );
+  return { ok, status, adAccountId: acct, action: act, result: body };
+}
+
+// 11. Pre-Launch Reach & Delivery Estimator
+export async function estimateMetaDelivery(
+  config,
+  {
+    adAccountId = "",
+    optimizationGoal = "LINK_CLICKS",
+    countries = ["ID"],
+    cities = [],
+    interests = [],
+    ageMin = 18,
+    ageMax = 55,
+    gender = "all",
+  } = {}
+) {
+  const token = String(config?.metaAccessToken || "").trim();
+  const version = config?.metaGraphVersion || "v25.0";
+  const acct = normalizeAcctId(adAccountId || config?.metaAdAccountId);
+
+  if (!token || !acct) {
+    return { ok: false, error: "META_ACCESS_TOKEN atau Ad Account belum terkonfigurasi" };
+  }
+
+  const targetingSpec = {
+    geo_locations:
+      Array.isArray(cities) && cities.length > 0
+        ? { cities: cities.map((c) => ({ key: String(c.key || c), radius: 25, distance_unit: "kilometer" })) }
+        : { countries: Array.isArray(countries) && countries.length ? countries : ["ID"] },
+    age_min: Math.max(18, Math.min(65, Number(ageMin || 18))),
+    age_max: Math.max(18, Math.min(65, Number(ageMax || 55))),
+  };
+  if (gender === "male") targetingSpec.genders = [1];
+  else if (gender === "female") targetingSpec.genders = [2];
+  if (Array.isArray(interests) && interests.length > 0) {
+    targetingSpec.flexible_spec = [{ interests: interests.map((i) => ({ id: String(i.id), name: i.name || "" })) }];
+  }
+
+  const url =
+    `https://graph.facebook.com/${version}/${encodeURIComponent(acct)}/delivery_estimate` +
+    `?optimization_goal=${encodeURIComponent(optimizationGoal)}` +
+    `&targeting_spec=${encodeURIComponent(JSON.stringify(targetingSpec))}` +
+    `&access_token=${encodeURIComponent(token)}`;
+
+  const { ok, status, body } = await graphFetch(url);
+  if (!ok) {
+    return { ok: false, status, adAccountId: acct, error: body.error?.message || "Delivery estimate gagal" };
+  }
+  const est = (body.data || [])[0] || {};
+  return {
+    ok: true,
+    adAccountId: acct,
+    optimizationGoal,
+    mauLowerBound: est.estimate_mau_lower_bound ?? null,
+    mauUpperBound: est.estimate_mau_upper_bound ?? null,
+    dauEstimate: est.estimate_dau ?? null,
+    dailyOutcomesCurve: Array.isArray(est.daily_outcomes_curve) ? est.daily_outcomes_curve.slice(0, 12) : [],
+    targetingSpec,
+  };
+}
+
+// 12. 4-Dimension Granular Breakdown Analytics (Placement, Age/Gender, Hourly, Province)
+const BREAKDOWN_MAP = {
+  placement: "publisher_platform,platform_position",
+  age_gender: "age,gender",
+  hourly: "hourly_stats_aggregated_by_advertiser_time_zone",
+  region: "region",
+};
+
+export async function fetchMetaInsightsBreakdown(
+  config,
+  { adAccountId = "", dimension = "placement", datePreset = "maximum" } = {}
+) {
+  const token = String(config?.metaAccessToken || "").trim();
+  const version = config?.metaGraphVersion || "v25.0";
+  const acct = normalizeAcctId(adAccountId || config?.metaAdAccountId);
+  const dim = BREAKDOWN_MAP[dimension] ? dimension : "placement";
+  const breakdowns = BREAKDOWN_MAP[dim];
+
+  if (!token || !acct) {
+    return { ok: false, error: "META_ACCESS_TOKEN atau Ad Account belum terkonfigurasi", rows: [] };
+  }
+
+  const url =
+    `https://graph.facebook.com/${version}/${encodeURIComponent(acct)}/insights` +
+    `?date_preset=${encodeURIComponent(datePreset)}` +
+    `&fields=spend,impressions,clicks,ctr,cpc,actions,cost_per_action_type,purchase_roas` +
+    `&breakdowns=${encodeURIComponent(breakdowns)}` +
+    `&limit=50&access_token=${encodeURIComponent(token)}`;
+
+  const { ok, status, body } = await graphFetch(url);
+  if (!ok) {
+    return { ok: false, status, adAccountId: acct, dimension: dim, error: body.error?.message || "Gagal memuat breakdown", rows: [] };
+  }
+
+  const rows = (body.data || [])
+    .map((r) => {
+      const convAction = (r.actions || []).find((a) =>
+        ["purchase", "lead", "complete_registration", "offsite_conversion.fb_pixel_purchase"].includes(a.action_type)
+      );
+      return {
+        publisher_platform: r.publisher_platform || null,
+        platform_position: r.platform_position || null,
+        age: r.age || null,
+        gender: r.gender || null,
+        hourly: r.hourly_stats_aggregated_by_advertiser_time_zone || null,
+        region: r.region || null,
+        spend: Number(r.spend || 0),
+        impressions: Number(r.impressions || 0),
+        clicks: Number(r.clicks || 0),
+        ctr: Number(Number(r.ctr || 0).toFixed(2)),
+        cpc: Number(Number(r.cpc || 0).toFixed(2)),
+        conversions: Number(convAction?.value || 0),
+      };
+    })
+    .sort((a, b) => b.clicks - a.clicks || b.ctr - a.ctr);
+
+  return { ok: true, adAccountId: acct, dimension: dim, datePreset, count: rows.length, rows };
+}
+
+// 13. Full Hierarchy Reader (AdSets / Ads with Creatives) & Parallel Bulk Mutator
+export async function fetchMetaHierarchy(config, { adAccountId = "", level = "adsets", campaignId = "" } = {}) {
+  const token = String(config?.metaAccessToken || "").trim();
+  const version = config?.metaGraphVersion || "v25.0";
+  const acct = normalizeAcctId(adAccountId || config?.metaAdAccountId);
+  const targetLevel = level === "ads" ? "ads" : "adsets";
+
+  if (!token || !acct) {
+    return { ok: false, error: "META_ACCESS_TOKEN atau Ad Account belum terkonfigurasi", items: [] };
+  }
+
+  const fields =
+    targetLevel === "ads"
+      ? "id,name,adset_id,campaign_id,status,effective_status,creative{id,name,thumbnail_url,title,body}"
+      : "id,name,campaign_id,status,effective_status,daily_budget,optimization_goal,bid_strategy,start_time,end_time";
+  const parentNode = campaignId ? encodeURIComponent(campaignId) : encodeURIComponent(acct);
+
+  const { ok, status, body } = await graphFetch(
+    `https://graph.facebook.com/${version}/${parentNode}/${targetLevel}?fields=${encodeURIComponent(fields)}&limit=30&access_token=${encodeURIComponent(token)}`
+  );
+  if (!ok) {
+    return { ok: false, status, adAccountId: acct, level: targetLevel, error: body.error?.message || "Gagal memuat hierarchy", items: [] };
+  }
+  return { ok: true, adAccountId: acct, level: targetLevel, count: (body.data || []).length, items: body.data || [] };
+}
+
+export async function bulkMutateMetaObjects(config, { objectIds = [], action = "PAUSE" } = {}) {
+  const ids = (Array.isArray(objectIds) ? objectIds : []).map((id) => String(id).trim()).filter(Boolean);
+  if (ids.length === 0) {
+    return { ok: false, error: "Pilih minimal 1 item untuk bulk action", results: [] };
+  }
+  const results = await Promise.all(ids.map((objectId) => mutateLiveMetaObject(config, { objectId, action })));
+  return {
+    ok: results.every((r) => r.ok),
+    action,
+    total: ids.length,
+    succeeded: results.filter((r) => r.ok).length,
+    results,
+  };
+}
+
+// 14. Native Server-Side Meta Ad Rules Library (adrules_library)
+export async function listAndCreateMetaNativeRules(
+  config,
+  { mode = "LIST", adAccountId = "", ruleName = "", minSpendIdr = 75000 } = {}
+) {
+  const token = String(config?.metaAccessToken || "").trim();
+  const version = config?.metaGraphVersion || "v25.0";
+  const acct = normalizeAcctId(adAccountId || config?.metaAdAccountId);
+  const actMode = String(mode || "LIST").toUpperCase();
+
+  if (!token || !acct) {
+    return { ok: false, error: "META_ACCESS_TOKEN atau Ad Account belum terkonfigurasi" };
+  }
+
+  if (actMode === "CREATE_STOPLOSS") {
+    const threshold = Math.max(20000, Number(minSpendIdr || 75000));
+    const evaluationSpec = {
+      evaluation_type: "SCHEDULE",
+      filters: [
+        { field: "entity_type", value: "ADSET", operator: "EQUAL" },
+        { field: "time_preset", value: "TODAY", operator: "EQUAL" },
+        { field: "spent", value: threshold, operator: "GREATER_THAN" },
+        { field: "website_purchases", value: 1, operator: "LESS_THAN" },
+      ],
+    };
+    const executionSpec = { execution_type: "PAUSE" };
+    const scheduleSpec = { schedule_type: "SEMI_HOURLY" };
+
+    const { ok, status, body } = await graphFetch(
+      `https://graph.facebook.com/${version}/${encodeURIComponent(acct)}/adrules_library`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: ruleName || `Cloud Stop-Loss Spend>${threshold} 0-Conv`,
+          evaluation_spec: JSON.stringify(evaluationSpec),
+          execution_spec: JSON.stringify(executionSpec),
+          schedule_spec: JSON.stringify(scheduleSpec),
+          access_token: token,
+        }),
+      }
+    );
+    return { ok, status, mode: actMode, adAccountId: acct, result: body };
+  }
+
+  const { ok, status, body } = await graphFetch(
+    `https://graph.facebook.com/${version}/${encodeURIComponent(acct)}/adrules_library?fields=id,name,status,evaluation_spec,execution_spec,created_time&limit=25&access_token=${encodeURIComponent(token)}`
+  );
+  return {
+    ok,
+    status,
+    mode: "LIST",
+    adAccountId: acct,
+    count: (body.data || []).length,
+    rules: body.data || [],
+    error: ok ? null : body.error?.message || null,
+  };
+}
+
+// 15. RFC-4180 Bulk CSV Exporter for Google Ads Editor & TikTok Ads Manager
+function csvEscape(v = "") {
+  const s = String(v ?? "");
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+export function exportBulkCsv({
+  platform = "google_ads_editor",
+  brandDomain = "muse.deepocean.studio",
+  campaignName = "",
+  dailyBudgetIdr = 150000,
+  destinationUrl = "",
+} = {}) {
+  const pack = generateMultiChannelAdPack({ brandDomain, campaignName, destinationUrl });
+  const targetUrl = destinationUrl || pack.googlePmaxAssetGroup.finalUrl;
+  const camp = campaignName || pack.googlePmaxAssetGroup.assetGroupName;
+  const budget = Math.max(20000, Number(dailyBudgetIdr || 150000));
+
+  if (platform === "tiktok_ads") {
+    const header = [
+      "Campaign Name",
+      "Campaign Objective",
+      "Ad Group Name",
+      "Placement Type",
+      "Location",
+      "Budget",
+      "Ad Name",
+      "Text",
+      "Call to Action",
+      "Landing Page URL",
+    ];
+    const rows = pack.tiktokSparkPack.ugcScripts.map((u, idx) =>
+      [
+        camp,
+        "Website Conversions",
+        `${camp} - ID Broad`,
+        "TikTok",
+        "Indonesia",
+        budget,
+        `Spark UGC ${idx + 1}`,
+        `${u.hook_0_3s} ${u.cta_11_15s}`,
+        pack.brandDomain.includes("daftarmitra") ? "Sign Up" : "Shop Now",
+        targetUrl,
+      ]
+        .map(csvEscape)
+        .join(",")
+    );
+    return {
+      filename: `${pack.brandDomain.replace(/\W+/g, "-")}-tiktok-bulk-ads.csv`,
+      mimeType: "text/csv; charset=utf-8",
+      csv: [header.map(csvEscape).join(","), ...rows].join("\r\n"),
+    };
+  }
+
+  const header = [
+    "Campaign",
+    "Campaign Type",
+    "Budget",
+    "Bid Strategy Type",
+    "Ad Group",
+    "Headline 1",
+    "Headline 2",
+    "Headline 3",
+    "Description 1",
+    "Description 2",
+    "Final URL",
+  ];
+  const sh = pack.googlePmaxAssetGroup.shortHeadlines;
+  const d = pack.googlePmaxAssetGroup.descriptions;
+  const rows = [
+    [camp, "Performance Max", budget, "Maximize conversions", "Asset Group 1", sh[0], sh[1], sh[2], d[0], d[1], targetUrl],
+    [camp, "Search", budget, "Maximize conversions", "High Intent Exact", sh[3], sh[4], sh[5], d[2], d[3], targetUrl],
+  ].map((r) => r.map(csvEscape).join(","));
+
+  return {
+    filename: `${pack.brandDomain.replace(/\W+/g, "-")}-google-ads-editor.csv`,
+    mimeType: "text/csv; charset=utf-8",
+    csv: [header.map(csvEscape).join(","), ...rows].join("\r\n"),
+  };
+}
+
