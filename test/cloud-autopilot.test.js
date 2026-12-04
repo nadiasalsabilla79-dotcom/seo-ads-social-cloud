@@ -129,14 +129,15 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "5.2.0");
+    assert.equal(hBody.version, "5.3.0");
     assert.equal(hBody.authProtected, true);
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
 
-    // Verify Visual Ad Upload Studio (/ads-studio), QR SVG endpoint (/api/qr), Meta status, and campaigns feed
-    const [studioRes, qrRes, campRes, metaRes] = await Promise.all([
+    // Verify Visual Ad Upload Studio (/ads-studio), Connect Meta Wizard (/connect-meta), QR SVG endpoint (/api/qr), Meta status, and campaigns feed
+    const [studioRes, connectMetaRes, qrRes, campRes, metaRes] = await Promise.all([
       fetch(`${base}/ads-studio`),
+      fetch(`${base}/connect-meta`),
       fetch(`${base}/api/qr?url=${encodeURIComponent("https://muse.deepocean.studio")}`),
       fetch(`${base}/api/ads/campaigns`),
       fetch(`${base}/api/meta/status`),
@@ -144,6 +145,9 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     assert.equal(studioRes.status, 200);
     const studioHtml = await studioRes.text();
     assert.ok(studioHtml.includes("Upload Materi Iklan"));
+    assert.equal(connectMetaRes.status, 200);
+    const connectMetaHtml = await connectMetaRes.text();
+    assert.ok(connectMetaHtml.includes("Hubungkan API Meta"));
     assert.equal(qrRes.status, 200);
     assert.ok((qrRes.headers.get("content-type") || "").includes("image/svg+xml"));
     assert.ok((await qrRes.text()).includes("<svg"));
@@ -169,7 +173,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(mcpInit.status, 200);
     const mcpInitBody = await mcpInit.json();
-    assert.equal(mcpInitBody.result.serverInfo.version, "5.2.0");
+    assert.equal(mcpInitBody.result.serverInfo.version, "5.3.0");
 
     const mcpTools = await fetch(`${base}/mcp`, {
       method: "POST",

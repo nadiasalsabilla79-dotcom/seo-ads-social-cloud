@@ -24,24 +24,41 @@ import {
   createShlinkShortUrl,
 } from "./meshBridge.js";
 import { uploadAdCreativeToMinio } from "./s3MinioClient.js";
-import { verifyMetaConnection, publishAdToMetaApis } from "./metaPublisher.js";
+import {
+  verifyMetaConnection,
+  publishAdToMetaApis,
+  discoverMetaAssetsFromToken,
+  syncMetaTokenToN8n,
+} from "./metaPublisher.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
 import { renderAdsStudioHtml } from "./adsStudioHtml.js";
+import { renderConnectMetaHtml } from "./connectMetaHtml.js";
 
 export async function createApp(customEnv = process.env) {
   const config = loadConfig(customEnv);
   const store = new CloudStore(config.databaseUrl);
   const dbState = await store.init();
 
-  // Restore saved Meta API credentials from Cloud Postgres if previously connected via /ads-studio
-  const savedMeta = await store.getRuntimeSetting("meta_api_config");
+  // Restore saved Meta API & OAuth credentials from Cloud Postgres if previously connected
+  const [savedMeta, savedOauth] = await Promise.all([
+    store.getRuntimeSetting("meta_api_config"),
+    store.getRuntimeSetting("meta_oauth_app"),
+  ]);
   if (savedMeta) {
     if (savedMeta.metaAccessToken && !config.metaAccessToken) config.metaAccessToken = savedMeta.metaAccessToken;
+    if (savedMeta.metaPageAccessToken && !config.metaPageAccessToken) config.metaPageAccessToken = savedMeta.metaPageAccessToken;
     if (savedMeta.metaPageId && !config.metaPageId) config.metaPageId = savedMeta.metaPageId;
     if (savedMeta.metaAdAccountId && !config.metaAdAccountId) config.metaAdAccountId = savedMeta.metaAdAccountId;
-    if (savedMeta.metaIgUserId) config.metaIgUserId = savedMeta.metaIgUserId;
-    if (savedMeta.metaPixelId) config.metaPixelId = savedMeta.metaPixelId;
+    if (savedMeta.metaIgUserId && !config.metaIgUserId) config.metaIgUserId = savedMeta.metaIgUserId;
+    if (savedMeta.metaPixelId && !config.metaPixelId) {
+      config.metaPixelId = savedMeta.metaPixelId;
+      process.env.META_PIXEL_ID = config.metaPixelId;
+    }
+  }
+  if (savedOauth) {
+    if (savedOauth.metaAppId && !config.metaAppId) config.metaAppId = savedOauth.metaAppId;
+    if (savedOauth.metaAppSecret && !config.metaAppSecret) config.metaAppSecret = savedOauth.metaAppSecret;
   }
 
   const scheduler = new CloudAutopilotScheduler(config, store);
@@ -99,6 +116,11 @@ export async function createApp(customEnv = process.env) {
     res.send(renderAdsStudioHtml(config, studioToken));
   });
 
+  app.get("/connect-meta", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(renderConnectMetaHtml(config, studioToken));
+  });
+
   app.get("/api/qr", async (req, res) => {
     const targetUrl = String(req.query.url || config.targetDomain || "https://muse.deepocean.studio").trim();
     if (!/^https?:\/\//i.test(targetUrl)) {
@@ -123,16 +145,17 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "5.2.0",
+      version: "5.3.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       authProtected: Boolean(config.autopilotApiToken),
-      metaApiConfigured: Boolean(config.metaAccessToken),
+      metaApiConfigured: Boolean(config.metaAccessToken || config.metaPageAccessToken),
       llmStandard: config.claudeModel,
       database: dbState.mode,
       timezone: config.cronTimezone,
       brandsConfigured: config.brands.map((b) => b.domain),
       adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
+      connectMetaUrl: `${config.selfPublicUrl}/connect-meta`,
       scheduledJobs: scheduler.jobs.length,
       timestamp: new Date().toISOString(),
     });
@@ -158,10 +181,11 @@ export async function createApp(customEnv = process.env) {
 
   app.get("/llms.txt", (_req, res) => {
     res.type("text/plain").send(
-      `# Cloud SEO, Social Media & Paid Ads Autopilot (v5.1.0)\n` +
+      `# Cloud SEO, Social Media & Paid Ads Autopilot (v5.3.0)\n` +
         `> 100% Railway Cloud 15-service mesh managing muse.deepocean.studio and daftarmitra.co.\n\n` +
         `- Health: ${config.selfPublicUrl}/healthz\n` +
         `- Visual Ad Upload Studio: ${config.selfPublicUrl}/ads-studio\n` +
+        `- Meta API Connection Wizard: ${config.selfPublicUrl}/connect-meta\n` +
         `- MCP Endpoint: ${config.selfPublicUrl}/mcp\n` +
         `- Brands: ${config.brands.map((b) => b.url).join(", ")}\n` +
         `- Algorithm Cheat Matrix: ${config.selfPublicUrl}/api/cheat-matrix\n`
@@ -175,6 +199,7 @@ export async function createApp(customEnv = process.env) {
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
         `<url><loc>${config.selfPublicUrl}/</loc><lastmod>${now}</lastmod><priority>1.0</priority></url>` +
         `<url><loc>${config.selfPublicUrl}/ads-studio</loc><lastmod>${now}</lastmod><priority>0.9</priority></url>` +
+        `<url><loc>${config.selfPublicUrl}/connect-meta</loc><lastmod>${now}</lastmod><priority>0.9</priority></url>` +
         `</urlset>`
     );
   });
@@ -306,9 +331,10 @@ export async function createApp(customEnv = process.env) {
 
     res.json({
       ok: true,
-      version: "5.2.0",
+      version: "5.3.0",
       adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
-      metaApiConfigured: Boolean(config.metaAccessToken),
+      connectMetaUrl: `${config.selfPublicUrl}/connect-meta`,
+      metaApiConfigured: Boolean(config.metaAccessToken || config.metaPageAccessToken),
       totalMeshServices: allServices.length,
       allServicesStrict200: all200,
       brands: config.brands,
@@ -329,30 +355,212 @@ export async function createApp(customEnv = process.env) {
     }
   });
 
+  app.post("/api/meta/discover", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const token = String(req.body?.metaAccessToken || config.metaAccessToken || "").trim();
+      const discovered = await discoverMetaAssetsFromToken(token, config.metaGraphVersion);
+      res.status(discovered.ok ? 200 : 400).json(discovered);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   app.post("/api/meta/connect", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
     try {
-      const { metaAccessToken, metaPageId, metaAdAccountId, metaIgUserId, metaPixelId } = req.body || {};
-      if (metaAccessToken) config.metaAccessToken = String(metaAccessToken).trim();
-      if (metaPageId !== undefined) config.metaPageId = String(metaPageId).trim();
-      if (metaAdAccountId !== undefined) config.metaAdAccountId = String(metaAdAccountId).trim();
-      if (metaIgUserId !== undefined) config.metaIgUserId = String(metaIgUserId).trim();
-      if (metaPixelId !== undefined) {
-        config.metaPixelId = String(metaPixelId).trim();
+      const body = req.body || {};
+      const incomingToken = String(body.metaAccessToken || "").trim();
+      if (incomingToken) config.metaAccessToken = incomingToken;
+
+      let discovered = null;
+      if (incomingToken) {
+        discovered = await discoverMetaAssetsFromToken(incomingToken, config.metaGraphVersion);
+      }
+
+      const explicitPageId = body.metaPageId !== undefined ? String(body.metaPageId).trim() : "";
+      const autoPageId = discovered?.autoSelected?.pageId || "";
+      const chosenPageId = explicitPageId || autoPageId;
+      if (explicitPageId || autoPageId || body.metaPageId !== undefined) {
+        config.metaPageId = chosenPageId;
+      }
+
+      const explicitPageToken = body.metaPageAccessToken !== undefined ? String(body.metaPageAccessToken).trim() : "";
+      const matchedPage = discovered?.pages?.find((p) => p.id === config.metaPageId);
+      const autoPageToken = matchedPage?.accessToken || discovered?.autoSelected?.pageAccessToken || "";
+      if (explicitPageToken || autoPageToken) {
+        config.metaPageAccessToken = explicitPageToken || autoPageToken;
+      }
+
+      const explicitIg = body.metaIgUserId !== undefined ? String(body.metaIgUserId).trim() : "";
+      const autoIg = matchedPage?.igUserId || discovered?.autoSelected?.igUserId || "";
+      if (explicitIg || autoIg || body.metaIgUserId !== undefined) {
+        config.metaIgUserId = explicitIg || autoIg;
+      }
+
+      const explicitAcct = body.metaAdAccountId !== undefined ? String(body.metaAdAccountId).trim() : "";
+      const autoAcct = discovered?.autoSelected?.adAccountId || "";
+      if (explicitAcct || autoAcct || body.metaAdAccountId !== undefined) {
+        config.metaAdAccountId = explicitAcct || autoAcct;
+      }
+
+      const explicitPixel = body.metaPixelId !== undefined ? String(body.metaPixelId).trim() : "";
+      const autoPixel = discovered?.autoSelected?.pixelId || "";
+      if (explicitPixel || autoPixel || body.metaPixelId !== undefined) {
+        config.metaPixelId = explicitPixel || autoPixel;
         process.env.META_PIXEL_ID = config.metaPixelId;
       }
 
       await store.saveRuntimeSetting("meta_api_config", {
         metaAccessToken: config.metaAccessToken,
+        metaPageAccessToken: config.metaPageAccessToken || "",
         metaPageId: config.metaPageId,
         metaAdAccountId: config.metaAdAccountId,
         metaIgUserId: config.metaIgUserId || "",
         metaPixelId: config.metaPixelId || "",
       });
 
+      const n8nSync = await syncMetaTokenToN8n(config, config.metaPageAccessToken || config.metaAccessToken);
       const verification = await verifyMetaConnection(config);
-      res.json({ ok: true, savedToCloudPostgres: true, ...verification });
+      res.json({
+        ok: true,
+        savedToCloudPostgres: true,
+        n8nSync,
+        discoveredPagesCount: discovered?.pages?.length || 0,
+        discoveredAdAccountsCount: discovered?.adAccounts?.length || 0,
+        ...verification,
+      });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post("/api/meta/oauth-config", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const metaAppId = String(req.body?.metaAppId || "").trim();
+      const metaAppSecret = String(req.body?.metaAppSecret || "").trim();
+      if (!metaAppId || !metaAppSecret) {
+        return res.status(400).json({ ok: false, error: "metaAppId_and_metaAppSecret_required" });
+      }
+      config.metaAppId = metaAppId;
+      config.metaAppSecret = metaAppSecret;
+      await store.saveRuntimeSetting("meta_oauth_app", { metaAppId, metaAppSecret });
+      return res.json({
+        ok: true,
+        startUrl: "/auth/meta/start",
+        callbackUrl: `${config.selfPublicUrl}/auth/meta/callback`,
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get("/auth/meta/start", (req, res) => {
+    if (!config.metaAppId || !config.metaAppSecret) {
+      return res.redirect("/connect-meta?oauth_error=meta_app_id_or_secret_not_configured");
+    }
+    const nonce = crypto.randomBytes(16).toString("hex");
+    const sig = crypto.createHmac("sha256", studioToken).update(nonce).digest("hex");
+    const state = `${nonce}.${sig}`;
+    res.setHeader(
+      "Set-Cookie",
+      `meta_oauth_state=${state}; HttpOnly; Path=/; Max-Age=600; SameSite=Lax${config.selfPublicUrl.startsWith("https") ? "; Secure" : ""}`
+    );
+    const redirectUri = `${config.selfPublicUrl}/auth/meta/callback`;
+    const scope = [
+      "pages_show_list",
+      "pages_read_engagement",
+      "pages_manage_posts",
+      "publish_video",
+      "ads_management",
+      "ads_read",
+    ].join(",");
+    const authUrl =
+      `https://www.facebook.com/${config.metaGraphVersion}/dialog/oauth` +
+      `?client_id=${encodeURIComponent(config.metaAppId)}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&state=${encodeURIComponent(state)}` +
+      `&scope=${encodeURIComponent(scope)}`;
+    return res.redirect(authUrl);
+  });
+
+  app.get("/auth/meta/callback", async (req, res) => {
+    try {
+      if (req.query.error) {
+        return res.redirect(`/connect-meta?oauth_error=${encodeURIComponent(String(req.query.error_description || req.query.error))}`);
+      }
+      const code = String(req.query.code || "");
+      const state = String(req.query.state || "");
+      const cookies = Object.fromEntries(
+        String(req.headers.cookie || "")
+          .split(";")
+          .map((p) => p.trim().split("="))
+          .filter((kv) => kv.length >= 2)
+          .map(([k, ...v]) => [k, v.join("=")])
+      );
+      const cookieState = cookies.meta_oauth_state || "";
+      const [nonce, sig] = state.split(".");
+      const expectedSig = nonce ? crypto.createHmac("sha256", studioToken).update(nonce).digest("hex") : "";
+      const stateValid =
+        Boolean(code && state && cookieState && sig && expectedSig) &&
+        state.length === cookieState.length &&
+        crypto.timingSafeEqual(Buffer.from(state), Buffer.from(cookieState)) &&
+        sig.length === expectedSig.length &&
+        crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig));
+
+      if (!stateValid) {
+        return res.redirect("/connect-meta?oauth_error=invalid_oauth_state");
+      }
+
+      const redirectUri = `${config.selfPublicUrl}/auth/meta/callback`;
+      const tokenUrl =
+        `https://graph.facebook.com/${config.metaGraphVersion}/oauth/access_token` +
+        `?client_id=${encodeURIComponent(config.metaAppId)}` +
+        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+        `&client_secret=${encodeURIComponent(config.metaAppSecret)}` +
+        `&code=${encodeURIComponent(code)}`;
+      const tokRes = await fetch(tokenUrl, { signal: AbortSignal.timeout(15000) });
+      const tokBody = await tokRes.json().catch(() => ({}));
+      if (!tokRes.ok || !tokBody.access_token) {
+        return res.redirect(`/connect-meta?oauth_error=${encodeURIComponent(tokBody.error?.message || "token_exchange_failed")}`);
+      }
+
+      let finalToken = tokBody.access_token;
+      // Upgrade short-lived user token to 60-day long-lived user token
+      const llUrl =
+        `https://graph.facebook.com/${config.metaGraphVersion}/oauth/access_token` +
+        `?grant_type=fb_exchange_token` +
+        `&client_id=${encodeURIComponent(config.metaAppId)}` +
+        `&client_secret=${encodeURIComponent(config.metaAppSecret)}` +
+        `&fb_exchange_token=${encodeURIComponent(finalToken)}`;
+      const llRes = await fetch(llUrl, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+      if (llRes && llRes.ok) {
+        const llBody = await llRes.json().catch(() => ({}));
+        if (llBody.access_token) finalToken = llBody.access_token;
+      }
+
+      const discovered = await discoverMetaAssetsFromToken(finalToken, config.metaGraphVersion);
+      config.metaAccessToken = finalToken;
+      if (discovered.autoSelected?.pageId) config.metaPageId = discovered.autoSelected.pageId;
+      if (discovered.autoSelected?.pageAccessToken) config.metaPageAccessToken = discovered.autoSelected.pageAccessToken;
+      if (discovered.autoSelected?.igUserId) config.metaIgUserId = discovered.autoSelected.igUserId;
+      if (discovered.autoSelected?.adAccountId) config.metaAdAccountId = discovered.autoSelected.adAccountId;
+      if (discovered.autoSelected?.pixelId) {
+        config.metaPixelId = discovered.autoSelected.pixelId;
+        process.env.META_PIXEL_ID = config.metaPixelId;
+      }
+
+      await store.saveRuntimeSetting("meta_api_config", {
+        metaAccessToken: config.metaAccessToken,
+        metaPageAccessToken: config.metaPageAccessToken || "",
+        metaPageId: config.metaPageId || "",
+        metaAdAccountId: config.metaAdAccountId || "",
+        metaIgUserId: config.metaIgUserId || "",
+        metaPixelId: config.metaPixelId || "",
+      });
+
+      await syncMetaTokenToN8n(config, config.metaPageAccessToken || config.metaAccessToken);
+      return res.redirect("/connect-meta?connected=1");
+    } catch (err) {
+      return res.redirect(`/connect-meta?oauth_error=${encodeURIComponent(err.message)}`);
     }
   });
 
@@ -591,7 +799,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}`) {
   createApp().then(({ app, config }) => {
     app.listen(config.port, "0.0.0.0", () => {
       console.log(
-        `[seo-ads-social-cloud v5.1.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
+        `[seo-ads-social-cloud v5.3.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
       );
     });
   });

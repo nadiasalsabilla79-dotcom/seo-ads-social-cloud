@@ -70,6 +70,7 @@ export function renderDashboardHtml(config) {
       </div>
       <div style="min-width:280px">
         <a href="/ads-studio" style="display:block;text-align:center;background:#10b981;color:#04130d;font-weight:800;padding:10px 14px;border-radius:8px;text-decoration:none;margin-bottom:8px;font-size:13.5px">UPLOAD &amp; TAYANGKAN IKLAN (/ads-studio) &rarr;</a>
+        <a href="/connect-meta" style="display:block;text-align:center;background:#0ea5e9;color:#02131d;font-weight:800;padding:9px 14px;border-radius:8px;text-decoration:none;margin-bottom:8px;font-size:13px">HUBUNGKAN API META (/connect-meta) &rarr;</a>
         <input id="apiTok" type="password" placeholder="AUTOPILOT_API_TOKEN (untuk tombol aksi POST)" onchange="saveTok()" style="margin-bottom:6px" />
         <button onclick="refreshStatus()" style="width:100%">Refresh 15-Service Mesh</button>
       </div>

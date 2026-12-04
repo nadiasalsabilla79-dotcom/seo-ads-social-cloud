@@ -121,8 +121,13 @@ export function loadConfig(env = process.env) {
 
     metaGraphVersion: env.META_GRAPH_API_VERSION || "v25.0",
     metaPageId: env.META_PAGE_ID || "",
+    metaPageAccessToken: env.META_PAGE_ACCESS_TOKEN || "",
+    metaIgUserId: env.META_IG_USER_ID || "",
     metaAdAccountId: env.META_AD_ACCOUNT_ID || "",
+    metaPixelId: env.META_PIXEL_ID || "",
     metaAccessToken: env.META_ACCESS_TOKEN || "",
+    metaAppId: env.META_APP_ID || "",
+    metaAppSecret: env.META_APP_SECRET || "",
 
     autopilotApiToken: env.AUTOPILOT_API_TOKEN || "",
   };

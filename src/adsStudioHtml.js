@@ -100,20 +100,24 @@ export function renderAdsStudioHtml(config, studioToken = "") {
           <h2 style="margin:0">0. Status &amp; Koneksi Live Meta Graph + Ads Manager API (v25.0)</h2>
           <p class="sub" id="metaStatusLine">Memeriksa status koneksi ke graph.facebook.com/v25.0...</p>
         </div>
-        <button class="btn-sec" onclick="toggleMetaForm()">Atur / Hubungkan Token Meta API</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="/connect-meta" class="btn-sec" style="background:#0ea5e9;color:#02131d;border:none;font-weight:700">Buka Wizard Koneksi Meta 1-Klik (/connect-meta) &rarr;</a>
+          <button class="btn-sec" onclick="toggleMetaForm()">Tutup / Buka Form Cepat</button>
+        </div>
       </div>
-      <div id="metaConfigForm" style="display:none;padding-top:12px;border-top:1px solid var(--border)">
+      <div id="metaConfigForm" style="display:block;padding-top:12px;border-top:1px solid var(--border)">
+        <p style="font-size:12.5px;color:#94a3b8;margin-bottom:10px">Butuh panduan + deteksi otomatis Page ID &amp; Ad Account ID dari 1 token? Klik tombol biru <b>Wizard Koneksi Meta 1-Klik (/connect-meta)</b> di kanan atas.</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div>
             <label>Meta System User / Page Access Token (EAA...)</label>
             <input id="metaToken" type="password" placeholder="EAA..." />
           </div>
           <div>
-            <label>Facebook Page ID (Wajib untuk Post &amp; Ads)</label>
-            <input id="metaPageId" placeholder="Contoh: 118446843345930" />
+            <label>Facebook Page ID (Wajib untuk Post &amp; Ads — kosongkan untuk auto-detect)</label>
+            <input id="metaPageId" placeholder="Contoh: 118446843345930 (opsional jika deteksi otomatis)" />
           </div>
           <div>
-            <label>Meta Ad Account ID (Ads Manager)</label>
+            <label>Meta Ad Account ID (Ads Manager — kosongkan untuk auto-detect)</label>
             <input id="metaAdAccountId" placeholder="Contoh: act_1234567890" />
           </div>
           <div>
@@ -354,7 +358,8 @@ export function renderAdsStudioHtml(config, studioToken = "") {
           const acctInfo = m.adAccountId ? (' • Ads: ' + m.adAccountId) : '';
           el.innerHTML = '<span style="color:#10b981;font-weight:700">TERHUBUNG LIVE (200 OK)</span> — Akun: ' + idName + pageInfo + acctInfo;
         } else {
-          el.innerHTML = '<span style="color:#f59e0b;font-weight:700">BELUM TERHUBUNG KE AKUN META ANDA</span> — Mesin Meta v25.0 siap 100%, klik tombol di kanan untuk memasukkan Token Meta (EAA...), Page ID &amp; Ad Account ID.';
+          document.getElementById('metaConfigForm').style.display = 'block';
+          el.innerHTML = '<span style="color:#f59e0b;font-weight:700">BELUM TERHUBUNG KE AKUN META ANDA</span> — Isi form di bawah ini atau buka <a href="/connect-meta">/connect-meta</a> untuk deteksi otomatis Page &amp; Ad Account.';
         }
       } catch (e) {
         document.getElementById('metaStatusLine').textContent = 'Gagal memuat status Meta: ' + e.message;

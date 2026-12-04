@@ -1,6 +1,6 @@
 {
   "name": "seo-ads-social-cloud",
-  "version": "5.2.0",
+  "version": "5.3.0",
   "description": "100% Cloud SEO, Social Media & Paid Ads Automation Engine for Railway + n8n + OpenSERP + SerpBear + AdClaw",
   "type": "module",
   "main": "src/index.js",
