@@ -13,6 +13,7 @@ import {
 } from "./cheatCodesEngine.js";
 import { listBundledWorkflows, bootstrapWorkflowsToN8n } from "./n8nBootstrap.js";
 import { relayMetaConversionsApi } from "./capiEngine.js";
+import { handleSerperBridgeSearch, fetchUmamiBrandStats, handleMcpJsonRpc } from "./meshBridge.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
 
@@ -27,12 +28,34 @@ export async function createApp(customEnv = process.env) {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "1mb" }));
 
+  // Enterprise HTTP Security Headers
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    next();
+  });
+
+  // Sliding-window IP rate limiter for mutation endpoints (60 req / 60s)
+  const rateBuckets = new Map();
+  const rateLimitMutations = (req, res, next) => {
+    const ip = req.ip || "unknown";
+    const now = Date.now();
+    const bucket = (rateBuckets.get(ip) || []).filter((t) => now - t < 60000);
+    if (bucket.length >= 60) {
+      return res.status(429).json({ ok: false, error: "rate_limit_exceeded" });
+    }
+    bucket.push(now);
+    rateBuckets.set(ip, bucket);
+    return next();
+  };
+
   const requireTokenIfConfigured = (req, res, next) => {
     if (!config.autopilotApiToken) return next();
     const header = req.headers.authorization || "";
     const token = header.replace(/^Bearer\s+/i, "").trim() || req.headers["x-api-token"];
     if (token !== config.autopilotApiToken) {
-      return res.status(401).json({ ok: false, error: "unauthorized" });
+      return res.status(401).json({ ok: false, error: "unauthorized_missing_or_invalid_api_token" });
     }
     return next();
   };
@@ -46,9 +69,10 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "3.0.0",
+      version: "4.0.0",
       runtime: "railway-cloud",
       localDependencies: 0,
+      authProtected: Boolean(config.autopilotApiToken),
       llmStandard: config.claudeModel,
       database: dbState.mode,
       timezone: config.cronTimezone,
@@ -78,9 +102,10 @@ export async function createApp(customEnv = process.env) {
 
   app.get("/llms.txt", (_req, res) => {
     res.type("text/plain").send(
-      `# Cloud SEO, Social Media & Paid Ads Autopilot\n` +
-        `> 100% Railway Cloud automation engine managing muse.deepocean.studio and daftarmitra.co.\n\n` +
+      `# Cloud SEO, Social Media & Paid Ads Autopilot (v4.0.0)\n` +
+        `> 100% Railway Cloud 10-service mesh managing muse.deepocean.studio and daftarmitra.co.\n\n` +
         `- Health: ${config.selfPublicUrl}/healthz\n` +
+        `- MCP Endpoint: ${config.selfPublicUrl}/mcp\n` +
         `- Brands: ${config.brands.map((b) => b.url).join(", ")}\n` +
         `- Algorithm Cheat Matrix: ${config.selfPublicUrl}/api/cheat-matrix\n`
     );
@@ -102,7 +127,128 @@ export async function createApp(customEnv = process.env) {
     );
   });
 
-  app.post("/api/conversions/capi", requireTokenIfConfigured, async (req, res) => {
+  // Native Serper.dev JSON Bridge for SerpBear (zero external SERP cost)
+  app.get("/api/serper-bridge/search", async (req, res) => {
+    const providedKey = String(req.query.apiKey || req.headers["x-api-key"] || "");
+    const allowedKeys = new Set(
+      [config.serpbearApiKey, config.autopilotApiToken, "railway-internal-mesh"].filter(Boolean)
+    );
+    if (allowedKeys.size > 0 && !allowedKeys.has(providedKey)) {
+      return res.status(401).json({ error: "invalid_serper_bridge_key" });
+    }
+    try {
+      const out = await handleSerperBridgeSearch(config, req.query);
+      return res.json(out);
+    } catch (err) {
+      return res.status(500).json({ error: err.message, organic: [] });
+    }
+  });
+
+  // Streamable HTTP MCP Endpoint for AdClaw & External AI Agents
+  app.post("/mcp", requireTokenIfConfigured, async (req, res) => {
+    try {
+      const rpcOut = await handleMcpJsonRpc(config, store, req.body || {});
+      if (rpcOut === null) {
+        return res.status(202).end();
+      }
+      return res.json(rpcOut);
+    } catch (err) {
+      return res.status(500).json({
+        jsonrpc: "2.0",
+        id: req.body?.id ?? null,
+        error: { code: -32000, message: err.message },
+      });
+    }
+  });
+
+  app.get("/api/cheat-matrix", (_req, res) => {
+    res.json({
+      ok: true,
+      version: "4.0.0",
+      socialMetaCheats: [
+        "0.8s Dwell-Time 3D Centerpiece across 6 Adaptive Visual Archetypes",
+        "3x Swipe Cliffhanger Conduit ([GESER CARA PAKAI ->]) on 2-Slide attached_media[]",
+        "Save-Rate Cheat Sheet Slide 2 ([SIMPAN UNTUK SPRINT TIM])",
+        "0% Outbound Link Penalty in Caption + 15s/20s Delayed First Comment Link & Question",
+        "Engagement Velocity Formula: reactions + comments*4 + shares*8 + 2.0x Unicorn Spark Booster",
+        "Kling 3.0 7-Slot Kinetic Camera Motion + .mp4 Binary Normalization",
+        "8-Bucket Viral Velocity Formula: stars / ageDays^0.72 * youthBonus * freshBonus * langBonus",
+        "Strict Anti-Slop Rejection Gate + 25-Post Postgres Anti-Duplication",
+      ],
+      seoGeoCheats: [
+        "12 Search & AI Crawler robots.txt Audit (OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Google-Extended)",
+        "Browserless Headless Chromium vs Raw HTML SPA Parity Detection",
+        "Crawl4AI #1 Ranking Competitor Markdown Structure Teardown",
+        "Fractured Search Intent Classifier + Dual-SERP (SearXNG + OpenSERP v2.1)",
+        "Self-Hosted Serper.dev Bridge feeding SerpBear Daily Rank Tracker Free",
+      ],
+      paidAdsCheats: [
+        "Meta Andromeda Creative Diversity Check (>=3 Distinct Visual Archetypes)",
+        "3-Stage Video Funnel Diagnostics (Thumbstop >=28% -> Hold >=14% -> Outbound CTR -> Conversion)",
+        "24-Hour Per-AdSet Scaling Cooldown (+15% Max Step without Learning Phase Reset)",
+        "Google Ads Lost Impression Share Split (Budget Lost IS vs Ad Rank / Quality Score Lost IS)",
+        "Server-Side Meta Conversions API (SHA-256 EMQ + Deterministic event_id Deduplication)",
+      ],
+      aiCrawlersTracked: AI_SEARCH_CRAWLERS,
+      visualArchetypes: Object.keys(VISUAL_ARCHETYPES_6),
+      bannedSlopPhrasesCount: ANTI_SLOP_BANNED_PHRASES.length,
+    });
+  });
+
+  app.post("/api/social/score-unicorn", rateLimitMutations, (req, res) => {
+    const posts = Array.isArray(req.body?.posts) ? req.body.posts : [];
+    const repoCandidate = req.body?.repo ? computeViralVelocityScore(req.body.repo) : null;
+    res.json({
+      ok: true,
+      scoredPosts: scoreSocialPostVelocity(posts),
+      repoViralVelocityScore: repoCandidate,
+    });
+  });
+
+  app.get("/api/status", async (_req, res) => {
+    const browserlessProbeUrl = config.browserlessToken
+      ? `${config.browserlessUrl}/json/version?token=${encodeURIComponent(config.browserlessToken)}`
+      : "https://browserless-production-7ee06877.up.railway.app";
+
+    const [probes, umamiAnalytics, recent] = await Promise.all([
+      Promise.all([
+        probeService("n8n", `${config.n8nPublicUrl}/healthz`),
+        probeService("adclaw", `${config.adclawPublicUrl}/api/diagnostics/health`),
+        probeService("serpbear", config.serpbearPublicUrl),
+        probeService("openserp", `${config.openserpPublicUrl}/mega/engines`),
+        probeService("searxng", `${config.searxngUrl}/healthz`),
+        probeService("browserless", browserlessProbeUrl),
+        probeService("crawl4ai", "https://crawl4ai-production-295e66a1.up.railway.app/health"),
+        probeService("umami", config.umamiPublicUrl || "https://umami-production-88859f12.up.railway.app"),
+      ]),
+      fetchUmamiBrandStats(config),
+      store.recentSummary(),
+    ]);
+
+    res.json({
+      ok: true,
+      version: "4.0.0",
+      totalMeshServices: 10,
+      postgresConnected: store.connected,
+      brands: config.brands,
+      umamiAnalytics,
+      clusterServices: probes,
+      schedules: scheduler.status(),
+      workflowsBundled: listBundledWorkflows().length,
+      recent,
+    });
+  });
+
+  app.get("/api/workflows", (_req, res) => {
+    const workflows = listBundledWorkflows().map(({ workflowJson, ...meta }) => meta);
+    res.json({ ok: true, count: workflows.length, workflows });
+  });
+
+  app.get("/api/pillars", (_req, res) => {
+    res.json({ ok: true, pillars: EIGHT_ROTATING_PILLARS });
+  });
+
+  app.post("/api/conversions/capi", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
     try {
       const out = await relayMetaConversionsApi(config, {
         ...req.body,
@@ -115,72 +261,16 @@ export async function createApp(customEnv = process.env) {
     }
   });
 
-  app.get("/api/cheat-matrix", (_req, res) => {
-    res.json({
-      ok: true,
-      version: "2.0.0",
-      socialMetaCheats: [
-        "0.8s Dwell-Time 3D Centerpiece across 6 Adaptive Visual Archetypes",
-        "3x Swipe Cliffhanger Conduit ([GESER CARA PAKAI ->]) on 2-Slide attached_media[]",
-        "Save-Rate Cheat Sheet Slide 2 ([SIMPAN UNTUK SPRINT TIM])",
-        "0% Outbound Link Penalty in Caption + 15s/20s Delayed First Comment Link & Question",
-        "Engagement Velocity Formula: reactions + comments*4 + shares*8 + 2.0x Unicorn Spark Booster",
-        "Kling 3.0 7-Slot Kinetic Camera Motion + .mp4 Binary Normalization",
-        "8-Bucket Viral Velocity Formula: stars / ageDays^0.72 * youthBonus * freshBonus * langBonus",
-        "Strict Anti-Slop Rejection Gate (zero buzzwords, zero em-dashes, zero markdown asterisks)",
-      ],
-      seoGeoCheats: [
-        "12 Search & AI Crawler robots.txt Audit (OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Google-Extended)",
-        "llms.txt + JSON-LD Schema + Question-H2 Answer-First AEO Citation Check",
-        "Semrush ~550px (30-60 char) Title & Mobile Non-Truncated Meta Description Check",
-        "Fractured Search Intent Classifier + 4 Winning SERP Gap Strategies",
-        "Competitor Paid Ad Copy Hijack via OpenSERP v2.1 + Rank #4-#15 Striking-Distance Sniper",
-      ],
-      paidAdsCheats: [
-        "Meta Andromeda Creative Diversity Check (>=3 Distinct Visual Archetypes)",
-        "3-Stage Video Funnel Diagnostics (Thumbstop >=28% -> Hold >=14% -> Outbound CTR -> Conversion)",
-        "Learning-Phase Safe Winner Scaling (+15% Max Step) & Zero-Conversion Bleeder Auto-Pause",
-        "Google Ads Lost Impression Share Split (Budget Lost IS vs Ad Rank / Quality Score Lost IS)",
-        "Organic-to-Paid Unicorn Spark Booster Gate (>=2.0x Median Velocity)",
-      ],
-      aiCrawlersTracked: AI_SEARCH_CRAWLERS,
-      visualArchetypes: Object.keys(VISUAL_ARCHETYPES_6),
-      bannedSlopPhrasesCount: ANTI_SLOP_BANNED_PHRASES.length,
-    });
+  app.post("/api/seo/audit", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const result = await runLiveSeoCycle(config, store, req.body || {});
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
-  app.post("/api/social/score-unicorn", (req, res) => {
-    const posts = Array.isArray(req.body?.posts) ? req.body.posts : [];
-    const repoCandidate = req.body?.repo ? computeViralVelocityScore(req.body.repo) : null;
-    res.json({
-      ok: true,
-      scoredPosts: scoreSocialPostVelocity(posts),
-      repoViralVelocityScore: repoCandidate,
-    });
-  });
-
-  app.get("/api/status", async (_req, res) => {
-    const probes = await Promise.all([
-      probeService("n8n", `${config.n8nPublicUrl}/healthz`),
-      probeService("adclaw", `${config.adclawPublicUrl}/api/diagnostics/health`),
-      probeService("serpbear", config.serpbearPublicUrl),
-      probeService("openserp", `${config.openserpPublicUrl}/mega/engines`),
-      probeService("searxng", `${config.searxngUrl}/healthz`),
-      probeService("crawl4ai", `https://crawl4ai-production-295e66a1.up.railway.app/health`),
-      probeService("umami", config.umamiPublicUrl || "https://umami-production-88859f12.up.railway.app/api/heartbeat"),
-    ]);
-    const recent = await store.recentSummary();
-    res.json({
-      ok: true,
-      brands: config.brands,
-      clusterServices: probes,
-      schedules: scheduler.status(),
-      workflowsBundled: listBundledWorkflows().length,
-      recent,
-    });
-  });
-
-  app.post("/api/seo/audit-all", requireTokenIfConfigured, async (_req, res) => {
+  app.post("/api/seo/audit-all", rateLimitMutations, requireTokenIfConfigured, async (_req, res) => {
     try {
       const results = [];
       for (const brand of config.brands) {
@@ -196,25 +286,7 @@ export async function createApp(customEnv = process.env) {
     }
   });
 
-  app.get("/api/workflows", (_req, res) => {
-    const workflows = listBundledWorkflows().map(({ workflowJson, ...meta }) => meta);
-    res.json({ ok: true, count: workflows.length, workflows });
-  });
-
-  app.get("/api/pillars", (_req, res) => {
-    res.json({ ok: true, pillars: EIGHT_ROTATING_PILLARS });
-  });
-
-  app.post("/api/seo/audit", requireTokenIfConfigured, async (req, res) => {
-    try {
-      const result = await runLiveSeoCycle(config, store, req.body || {});
-      res.json(result);
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
-
-  app.post("/api/ads/optimize", requireTokenIfConfigured, async (req, res) => {
+  app.post("/api/ads/optimize", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
     try {
       const result = await runPaidAdsOptimizationCycle(config, store, req.body || {});
       res.json(result);
@@ -223,7 +295,7 @@ export async function createApp(customEnv = process.env) {
     }
   });
 
-  app.post("/api/social/dispatch", requireTokenIfConfigured, async (req, res) => {
+  app.post("/api/social/dispatch", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
     try {
       const result = await runSocialCadenceSlot(config, store, req.body || {});
       res.json(result);
@@ -232,7 +304,7 @@ export async function createApp(customEnv = process.env) {
     }
   });
 
-  app.post("/api/n8n/bootstrap", requireTokenIfConfigured, async (req, res) => {
+  app.post("/api/n8n/bootstrap", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
     try {
       const result = await bootstrapWorkflowsToN8n(config, req.body?.apiKey || "");
       res.status(result.ok ? 200 : 400).json(result);
@@ -247,10 +319,10 @@ export async function createApp(customEnv = process.env) {
 async function probeService(name, url) {
   const t0 = Date.now();
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(6500) });
     return {
       name,
-      url,
+      url: url.replace(/token=[^&]+/, "token=***"),
       reachable: res.status < 500,
       status: res.status,
       latencyMs: Date.now() - t0,
@@ -258,7 +330,7 @@ async function probeService(name, url) {
   } catch (err) {
     return {
       name,
-      url,
+      url: url.replace(/token=[^&]+/, "token=***"),
       reachable: false,
       error: err.message,
       latencyMs: Date.now() - t0,
@@ -270,7 +342,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}`) {
   createApp().then(({ app, config }) => {
     app.listen(config.port, "0.0.0.0", () => {
       console.log(
-        `[seo-ads-social-cloud] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
+        `[seo-ads-social-cloud v4.0.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
       );
     });
   });

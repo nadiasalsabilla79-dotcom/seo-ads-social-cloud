@@ -113,11 +113,12 @@ test("all 11 bundled cloud n8n workflows are valid, inactive by default, and fre
   }
 });
 
-test("HTTP control plane /healthz v2.1.0, /llms.txt, /robots.txt, /api/conversions/capi, and self-SEO 100/100 pass", async () => {
+test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self-SEO 100/100 pass", async () => {
   const { app, scheduler, store } = await createApp({
     AUTOPILOT_ENABLED: "true",
     DATABASE_URL: "",
-    TARGET_DOMAIN: "https://seo-ads-autopilot-production.up.railway.app",
+    AUTOPILOT_API_TOKEN: "sec_test_token_99",
+    SELF_PUBLIC_URL: "https://seo-ads-autopilot-production.up.railway.app",
   });
 
   const server = app.listen(0);
@@ -128,9 +129,36 @@ test("HTTP control plane /healthz v2.1.0, /llms.txt, /robots.txt, /api/conversio
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "3.0.0");
+    assert.equal(hBody.version, "4.0.0");
+    assert.equal(hBody.authProtected, true);
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
+
+    // Verify unauthorized POST is blocked with 401
+    const unauth = await fetch(`${base}/api/conversions/capi`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(unauth.status, 401);
+
+    // Verify Streamable HTTP MCP Server initialize & tools/list
+    const mcpInit = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer sec_test_token_99" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+    });
+    assert.equal(mcpInit.status, 200);
+    const mcpInitBody = await mcpInit.json();
+    assert.equal(mcpInitBody.result.serverInfo.version, "4.0.0");
+
+    const mcpTools = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer sec_test_token_99" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+    });
+    const mcpToolsBody = await mcpTools.json();
+    assert.equal(mcpToolsBody.result.tools.length, 3);
 
     const [robRes, llmsRes, smRes, homeRes] = await Promise.all([
       fetch(`${base}/robots.txt`),
@@ -153,7 +181,7 @@ test("HTTP control plane /healthz v2.1.0, /llms.txt, /robots.txt, /api/conversio
 
     const capiRes = await fetch(`${base}/api/conversions/capi`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer sec_test_token_99" },
       body: JSON.stringify({ eventName: "Purchase", orderId: "ORD-991", email: "Buyer@Example.com", value: 450000 }),
     });
     assert.equal(capiRes.status, 200);

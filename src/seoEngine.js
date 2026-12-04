@@ -283,7 +283,38 @@ export async function runLiveSeoCycle(config, store, options = {}) {
       competitorAds,
       topResults,
       intentAnalysis: classifySerpIntentAndGaps(keyword, topResults, competitorAds),
+      topCompetitorCrawl4Ai: null,
     };
+
+    // Crawl4AI #1 Competitor Markdown Structure Teardown
+    const topComp = topResults.find((r) => !String(r.url || "").includes(host));
+    if (topComp?.url && config.crawl4aiUrl) {
+      try {
+        const c4Headers = { "Content-Type": "application/json" };
+        if (config.crawl4aiToken) {
+          c4Headers.Authorization = `Bearer ${config.crawl4aiToken}`;
+        }
+        const c4Res = await fetch(`${config.crawl4aiUrl}/md`, {
+          method: "POST",
+          headers: c4Headers,
+          body: JSON.stringify({ url: topComp.url, f: "fit" }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (c4Res.ok) {
+          const c4Body = await c4Res.json().catch(() => ({}));
+          const md = String(c4Body.markdown || c4Body.result || "");
+          const wordCount = md.trim() ? md.trim().split(/\s+/).length : 0;
+          const compHeadings = (md.match(/^#{1,3}\s+.+$/gm) || []).slice(0, 6);
+          serpData.topCompetitorCrawl4Ai = {
+            competitorUrl: topComp.url,
+            wordCount,
+            headingsSample: compHeadings,
+          };
+        }
+      } catch (err) {
+        serpData.topCompetitorCrawl4Ai = { competitorUrl: topComp.url, note: err.message };
+      }
+    }
   } catch (err) {
     serpData.note = `Dual-SERP query warning: ${err.message}`;
   }
