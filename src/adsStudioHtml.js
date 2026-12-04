@@ -1,4 +1,44 @@
 export function renderAdsStudioHtml(config, studioToken = "") {
+  const MUSE_1B_CAPTION = [
+    "\u{1F30A} KENALAN DENGAN MUSE DEEPOCEAN \u2014 AI TANPA BATAS! \u{1F916}",
+    "",
+    "Butuh asisten AI untuk membantu ide, riset, analisis, dan kreativitas?",
+    "",
+    "\u2728 MUSE AI ACCOUNT",
+    "\u{1F381} 1B TOKEN FREE",
+    "",
+    "\u{1F525} DEEPOCEAN UNCENSORED AI",
+    "\u267E\uFE0F Unlimited AI Experience",
+    "",
+    "Jelajahi pengalaman AI yang lebih fleksibel untuk kebutuhan produktivitas, eksplorasi ide, dan berbagai aktivitas kreatif.",
+    "",
+    "\u{1F680} MULAI SEKARANG!",
+    "",
+    "\u{1F4F2} Telegram Bot:",
+    "\u{1F449} https://t.me/muse_deepoceanbot",
+    "",
+    "\u{1F310} Website Resmi:",
+    "\u{1F449} https://muse.deepocean.studio/",
+    "",
+    "MUSE DEEPOCEAN",
+    "Explore \u2022 Analyze \u2022 Create \u2022 Automate",
+    "",
+    "#MuseAI #DeepOceanAI #MuseDeepOcean #AIIndonesia #ArtificialIntelligence #AIUnlimited #UncensoredAI #TelegramAIBot #AIAccount #TeknologiAI #ToolsAI #AsistenAI #AIGratis #DigitalTools #ProduktivitasDigital",
+  ].join("\n");
+
+  const EMOJI_MAP_JSON = JSON.stringify({
+    ":ocean:": "\u{1F30A}",
+    ":robot:": "\u{1F916}",
+    ":sparkles:": "\u2728",
+    ":gift:": "\u{1F381}",
+    ":fire:": "\u{1F525}",
+    ":infinity:": "\u267E\uFE0F",
+    ":rocket:": "\u{1F680}",
+    ":calling:": "\u{1F4F2}",
+    ":point_right:": "\u{1F449}",
+    ":globe_with_meridians:": "\u{1F310}",
+  });
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -187,7 +227,7 @@ export function renderAdsStudioHtml(config, studioToken = "") {
                 <option value="daftarmitra.co">daftarmitra.co — DaftarMitra ID</option>
               </select>
             </div>
-            <div><label>Nama Kampanye</label><input id="campaignName" value="Muse - Promo AI Tools &amp; Streaming QRIS Instan" /></div>
+            <div><label>Nama Kampanye</label><input id="campaignName" value="Muse DeepOcean - 1B Token Free AI Account" /></div>
             <div><label>Facebook Page Tujuan</label><select id="targetPageId"><option value="">-- Memuat Page --</option></select></div>
             <div><label>Meta Ad Account</label><select id="targetAdAccountId"><option value="">-- Memuat Ad Account --</option></select></div>
           </div>
@@ -253,9 +293,9 @@ export function renderAdsStudioHtml(config, studioToken = "") {
             </div>
             <div>
               <label>Tombol CTA</label>
-              <select id="ctaBtn"><option value="SHOP_NOW">SHOP_NOW</option><option value="SIGN_UP">SIGN_UP</option><option value="LEARN_MORE">LEARN_MORE</option><option value="WHATSAPP_MESSAGE">WHATSAPP_MESSAGE</option></select>
+              <select id="ctaBtn"><option value="SHOP_NOW">SHOP_NOW</option><option value="SIGN_UP">SIGN_UP</option><option value="LEARN_MORE" selected>LEARN_MORE</option><option value="WHATSAPP_MESSAGE">WHATSAPP_MESSAGE</option></select>
             </div>
-            <div><label>URL Tujuan (Utama)</label><input id="destUrl" value="https://muse.deepocean.studio" /></div>
+            <div><label>URL Tujuan (Utama)</label><input id="destUrl" value="https://muse.deepocean.studio/" /></div>
           </div>
 
           <div style="background:var(--subcard);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
@@ -308,9 +348,10 @@ export function renderAdsStudioHtml(config, studioToken = "") {
           </div>
 
           <label>Headline Utama (Maks 40 Kar)</label>
-          <input id="headline" value="Akun AI &amp; Streaming Aktif Dalam 15 Detik" />
-          <label>Teks Utama Iklan (0% Penalti Outbound Link)</label>
-          <textarea id="primaryText">Akses ChatGPT, Claude, Canva, hingga YouTube Premium dengan pengiriman otomatis kurang dari 15 detik via QRIS &amp; USDT. Tanpa kartu kredit luar negeri.</textarea>
+          <input id="headline" value="MUSE AI ACCOUNT \u2014 1B TOKEN FREE" />
+          <label class="chip" style="margin-bottom:8px"><input id="preserveExactCaption" type="checkbox" checked /> Pertahankan Format Baris, Emoji, Link &amp; Hashtag Persis Sesuai Caption</label>
+          <label>Teks Utama Iklan</label>
+          <textarea id="primaryText" style="min-height:210px">${MUSE_1B_CAPTION}</textarea>
 
           <div style="background:var(--subcard);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
@@ -336,8 +377,8 @@ export function renderAdsStudioHtml(config, studioToken = "") {
             <div class="preview-box" id="previewBox"><p class="sub">Pilih gambar/video di kiri.</p></div>
             <div style="margin-top:10px;padding:11px;background:var(--subcard);border-radius:10px;border:1px solid var(--border)">
               <div style="font-size:11px;color:var(--accent);font-weight:700" id="prevDomain">MUSE.DEEPOCEAN.STUDIO</div>
-              <div style="font-size:14px;font-weight:700;margin:4px 0" id="prevHeadline">Akun AI &amp; Streaming Aktif Dalam 15 Detik</div>
-              <div style="font-size:12px;color:#cbd5e1" id="prevBody">Akses ChatGPT, Claude, Canva, hingga YouTube Premium pengiriman otomatis kurang dari 15 detik via QRIS.</div>
+              <div style="font-size:14px;font-weight:700;margin:4px 0" id="prevHeadline">MUSE AI ACCOUNT \u2014 1B TOKEN FREE</div>
+              <div style="font-size:12px;color:#cbd5e1;white-space:pre-line" id="prevBody">${MUSE_1B_CAPTION}</div>
             </div>
           </div>
         </div>
@@ -571,10 +612,18 @@ export function renderAdsStudioHtml(config, studioToken = "") {
       document.getElementById(id).addEventListener('input', syncTextPreview);
     });
 
+    const EMOJI_SHORTCODES = ${EMOJI_MAP_JSON};
+
+    function decodeEmojiShortcodes(text) {
+      let out = String(text || '');
+      Object.keys(EMOJI_SHORTCODES).forEach(k => { out = out.split(k).join(EMOJI_SHORTCODES[k]); });
+      return out;
+    }
+
     function syncTextPreview() {
       document.getElementById('prevDomain').textContent = document.getElementById('brandDomain').value.toUpperCase();
       document.getElementById('prevHeadline').textContent = document.getElementById('headline').value;
-      document.getElementById('prevBody').textContent = document.getElementById('primaryText').value;
+      document.getElementById('prevBody').textContent = decodeEmojiShortcodes(document.getElementById('primaryText').value);
     }
 
     function toggleCarouselBox() {
@@ -599,14 +648,15 @@ export function renderAdsStudioHtml(config, studioToken = "") {
         document.getElementById('spyKw').value = 'daftar mitra driver gojek online';
       } else {
         document.getElementById('brandDomain').value = 'muse.deepocean.studio';
-        document.getElementById('campaignName').value = 'Muse - Promo AI Tools & Streaming QRIS Instan';
+        document.getElementById('campaignName').value = 'Muse DeepOcean - 1B Token Free AI Account';
         document.getElementById('odaxObjective').value = 'OUTCOME_TRAFFIC';
         document.getElementById('conversionEvent').value = 'PURCHASE';
-        document.getElementById('ctaBtn').value = 'SHOP_NOW';
-        document.getElementById('headline').value = 'Akun AI & Streaming Aktif 15 Detik';
-        document.getElementById('primaryText').value = 'Akses ChatGPT, Claude, Canva, hingga YouTube Premium dengan pengiriman otomatis kurang dari 15 detik via QRIS & USDT.';
-        document.getElementById('destUrl').value = 'https://muse.deepocean.studio';
-        document.getElementById('spyKw').value = 'beli akun chatgpt plus qris';
+        document.getElementById('ctaBtn').value = 'LEARN_MORE';
+        document.getElementById('headline').value = 'MUSE AI ACCOUNT \u2014 1B TOKEN FREE';
+        document.getElementById('primaryText').value = ${JSON.stringify(MUSE_1B_CAPTION)};
+        document.getElementById('preserveExactCaption').checked = true;
+        document.getElementById('destUrl').value = 'https://muse.deepocean.studio/';
+        document.getElementById('spyKw').value = 'muse deepocean ai 1b token';
       }
       syncTextPreview();
     }
@@ -769,7 +819,8 @@ export function renderAdsStudioHtml(config, studioToken = "") {
             dailyBudgetIdr: Number(document.getElementById('dailyBudget').value || 0),
             cta: document.getElementById('ctaBtn').value,
             headline: document.getElementById('headline').value,
-            primaryText: document.getElementById('primaryText').value,
+            primaryText: decodeEmojiShortcodes(document.getElementById('primaryText').value),
+            preserveExactCaption: document.getElementById('preserveExactCaption').checked,
             destinationUrl: document.getElementById('destUrl').value
           })
         });
@@ -795,7 +846,7 @@ export function renderAdsStudioHtml(config, studioToken = "") {
         return '<div class="ad-item"><div class="ad-media">' + mediaTag + '</div><div class="ad-body">' +
           '<span class="badge" style="margin-bottom:5px">' + c.status + ' • ' + c.brand_domain + '</span>' +
           '<h4>' + (c.headline || c.campaign_name) + '</h4>' +
-          '<p class="sub" style="margin-bottom:6px">' + (c.primary_text || '').slice(0, 95) + '</p>' +
+          '<p class="sub" style="margin-bottom:6px;white-space:pre-line">' + (c.primary_text || '').slice(0, 220) + '</p>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap"><a href="' + c.media_url + '" target="_blank">S3 Media &rarr;</a>' +
           (c.short_url ? '<a href="' + c.short_url + '" target="_blank">Shortlink &rarr;</a>' : '') +
           '<a href="' + qrLink + '" target="_blank">QR SVG &rarr;</a></div></div></div>';

@@ -195,6 +195,27 @@ export function scoreSocialPostVelocity(posts = []) {
   }));
 }
 
+const EMOJI_SHORTCODE_MAP = {
+  ":ocean:": "\u{1F30A}",
+  ":robot:": "\u{1F916}",
+  ":sparkles:": "\u2728",
+  ":gift:": "\u{1F381}",
+  ":fire:": "\u{1F525}",
+  ":infinity:": "\u267E\uFE0F",
+  ":rocket:": "\u{1F680}",
+  ":calling:": "\u{1F4F2}",
+  ":point_right:": "\u{1F449}",
+  ":globe_with_meridians:": "\u{1F310}",
+};
+
+export function decodeEmojiShortcodes(raw = "") {
+  let out = String(raw || "");
+  for (const [code, glyph] of Object.entries(EMOJI_SHORTCODE_MAP)) {
+    out = out.split(code).join(glyph);
+  }
+  return out;
+}
+
 // 5. Anti-Slop & Zero-Link-Penalty Caption Sanitizer (autonomous-idea-architect + meta-graph-unlimited-publisher)
 export function sanitizeAndAuditCaption(rawCaption = "", firstCommentUrl = "", questionPrompt = "") {
   let clean = String(rawCaption || "")

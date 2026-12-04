@@ -13,6 +13,7 @@ import {
   scoreSocialPostVelocity,
   computeViralVelocityScore,
   sanitizeAndAuditCaption,
+  decodeEmojiShortcodes,
 } from "./cheatCodesEngine.js";
 import { listBundledWorkflows, bootstrapWorkflowsToN8n } from "./n8nBootstrap.js";
 import { relayMetaConversionsApi, buildUtmUrl } from "./capiEngine.js";
@@ -657,6 +658,7 @@ export async function createApp(customEnv = process.env) {
         cta = "SHOP_NOW",
         headline = "",
         primaryText = "",
+        preserveExactCaption = true,
         destinationUrl = "https://muse.deepocean.studio",
       } = req.body || {};
 
@@ -688,8 +690,13 @@ export async function createApp(customEnv = process.env) {
       const finalShortUrl = shortlink.shortUrl || utmDest;
       const qrCodeUrl = `${config.selfPublicUrl}/api/qr?url=${encodeURIComponent(finalShortUrl)}`;
 
-      // 3. Zero-Link-Penalty Caption Sanitizer + First Comment Package
-      const copyAudit = sanitizeAndAuditCaption(primaryText, finalShortUrl);
+      // 3. Emoji Shortcode Decode + Exact Caption Preservation (or Zero-Link Organic Sanitizer)
+      const normalizedPrimaryText = decodeEmojiShortcodes(String(primaryText || ""));
+      const copyAudit = sanitizeAndAuditCaption(normalizedPrimaryText, finalShortUrl);
+      const finalPrimaryText =
+        preserveExactCaption !== false
+          ? normalizedPrimaryText.trim()
+          : (copyAudit.cleanCaption || normalizedPrimaryText);
 
       // 4. Dispatch live campaign payload to n8n webhook (/webhook/ads-upload-launch)
       const launchPayload = {
@@ -727,7 +734,7 @@ export async function createApp(customEnv = process.env) {
         dailyBudgetIdr: Number(dailyBudgetIdr || 0),
         cta,
         headline,
-        cleanPrimaryText: copyAudit.cleanCaption || primaryText,
+        cleanPrimaryText: finalPrimaryText,
         firstCommentText: copyAudit.firstComment,
         destinationUrl: utmDest,
         shortUrl: finalShortUrl,
@@ -761,7 +768,7 @@ export async function createApp(customEnv = process.env) {
         channels: Array.isArray(channels) ? channels.join(",") : String(channels),
         daily_budget_idr: Number(dailyBudgetIdr || 0),
         headline,
-        primary_text: copyAudit.cleanCaption || primaryText,
+        primary_text: finalPrimaryText,
         cta,
         destination_url: utmDest,
         short_url: finalShortUrl,
