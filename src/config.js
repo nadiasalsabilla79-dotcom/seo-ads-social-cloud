@@ -94,6 +94,20 @@ export function loadConfig(env = process.env) {
     umamiUrl: (env.UMAMI_URL || "").replace(/\/+$/, ""),
     umamiPublicUrl: (env.UMAMI_PUBLIC_URL || "").replace(/\/+$/, ""),
 
+    redisUrl: env.REDIS_URL || "",
+
+    minioEndpoint: (env.MINIO_ENDPOINT || "").replace(/\/+$/, ""),
+    minioPublicUrl: (env.MINIO_PUBLIC_URL || "").replace(/\/+$/, ""),
+    minioConsoleUrl: (env.MINIO_CONSOLE_URL || "").replace(/\/+$/, ""),
+    minioAccessKey: env.MINIO_ACCESS_KEY || "",
+    minioSecretKey: env.MINIO_SECRET_KEY || "",
+
+    shlinkUrl: (env.SHLINK_URL || "").replace(/\/+$/, ""),
+    shlinkPublicUrl: (env.SHLINK_PUBLIC_URL || "").replace(/\/+$/, ""),
+    shlinkApiKey: env.SHLINK_API_KEY || "",
+
+    uptimeKumaUrl: (env.UPTIME_KUMA_URL || "").replace(/\/+$/, ""),
+
     serpbearUrl: (env.SERPBEAR_URL || "https://towfiqiserpbear-production-7a22162d.up.railway.app").replace(/\/+$/, ""),
     serpbearPublicUrl: (env.SERPBEAR_PUBLIC_URL || "https://towfiqiserpbear-production-7a22162d.up.railway.app").replace(/\/+$/, ""),
     serpbearApiKey: env.SERPBEAR_API_KEY || "",

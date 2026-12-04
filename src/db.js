@@ -71,6 +71,15 @@ export class CloudStore {
         );
       `);
       this.connected = true;
+      // Ensure dedicated 'shlink' database exists on shared Postgres for Shlink URL Shortener
+      try {
+        const dbCheck = await this.pool.query(`SELECT 1 FROM pg_database WHERE datname = 'shlink'`);
+        if (dbCheck.rowCount === 0) {
+          await this.pool.query(`CREATE DATABASE shlink`);
+        }
+      } catch {
+        // Ignore if already created concurrently
+      }
       return { mode: "postgres", connected: true };
     } catch (err) {
       this.connected = false;
@@ -236,6 +245,19 @@ export class CloudStore {
       );
     }
     return entry;
+  }
+
+  async pingPostgres() {
+    const t0 = Date.now();
+    if (!this.connected || !this.pool) {
+      return { name: "postgres", url: "railway-private-postgres:5432", reachable: false, status: 503, latencyMs: Date.now() - t0 };
+    }
+    try {
+      await this.pool.query("SELECT 1");
+      return { name: "postgres", url: "railway-private-postgres:5432", reachable: true, status: 200, latencyMs: Date.now() - t0 };
+    } catch (err) {
+      return { name: "postgres", url: "railway-private-postgres:5432", reachable: false, status: 500, error: err.message, latencyMs: Date.now() - t0 };
+    }
   }
 
   async close() {

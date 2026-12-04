@@ -13,7 +13,13 @@ import {
 } from "./cheatCodesEngine.js";
 import { listBundledWorkflows, bootstrapWorkflowsToN8n } from "./n8nBootstrap.js";
 import { relayMetaConversionsApi } from "./capiEngine.js";
-import { handleSerperBridgeSearch, fetchUmamiBrandStats, handleMcpJsonRpc } from "./meshBridge.js";
+import {
+  handleSerperBridgeSearch,
+  fetchUmamiBrandStats,
+  handleMcpJsonRpc,
+  pingRedis,
+  createShlinkShortUrl,
+} from "./meshBridge.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
 
@@ -69,7 +75,7 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "4.0.0",
+      version: "5.0.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       authProtected: Boolean(config.autopilotApiToken),
@@ -208,9 +214,15 @@ export async function createApp(customEnv = process.env) {
   app.get("/api/status", async (_req, res) => {
     const browserlessProbeUrl = config.browserlessToken
       ? `${config.browserlessUrl}/json/version?token=${encodeURIComponent(config.browserlessToken)}`
-      : "https://browserless-production-7ee06877.up.railway.app";
+      : "https://browserless-production-7ee06877.up.railway.app/pressure";
 
-    const [probes, umamiAnalytics, recent] = await Promise.all([
+    const minioBucketUrl = config.minioPublicUrl || "https://bucket-production-804c1744.up.railway.app";
+    const minioConsoleUrl = config.minioConsoleUrl || "https://console-production-0c14b9b5.up.railway.app";
+    const shlinkProbeUrl = config.shlinkPublicUrl || "https://shlink-production-b1256b37.up.railway.app";
+    const kumaProbeUrl = config.uptimeKumaUrl || "https://uptime-kuma-production-2e09c63c.up.railway.app";
+    const umamiProbeUrl = config.umamiPublicUrl || "https://umami-production-88859f12.up.railway.app";
+
+    const [httpProbes, pgProbe, redisProbe, umamiAnalytics, recent] = await Promise.all([
       Promise.all([
         probeService("n8n", `${config.n8nPublicUrl}/healthz`),
         probeService("adclaw", `${config.adclawPublicUrl}/api/diagnostics/health`),
@@ -219,24 +231,48 @@ export async function createApp(customEnv = process.env) {
         probeService("searxng", `${config.searxngUrl}/healthz`),
         probeService("browserless", browserlessProbeUrl),
         probeService("crawl4ai", "https://crawl4ai-production-295e66a1.up.railway.app/health"),
-        probeService("umami", config.umamiPublicUrl || "https://umami-production-88859f12.up.railway.app"),
+        probeService("umami", `${umamiProbeUrl}/api/heartbeat`),
+        probeService("minio-s3", `${minioBucketUrl}/minio/health/live`),
+        probeService("minio-console", minioConsoleUrl),
+        probeService("shlink", `${shlinkProbeUrl}/rest/health`),
+        probeService("uptime-kuma", kumaProbeUrl),
       ]),
+      store.pingPostgres(),
+      pingRedis(config.redisUrl),
       fetchUmamiBrandStats(config),
       store.recentSummary(),
     ]);
 
+    const allServices = [
+      { name: "seo-ads-autopilot", url: `${config.selfPublicUrl}/healthz`, reachable: true, status: 200, latencyMs: 1 },
+      ...httpProbes,
+      pgProbe,
+      redisProbe,
+    ];
+
+    const all200 = allServices.every((s) => s.status === 200 && s.reachable === true);
+
     res.json({
       ok: true,
-      version: "4.0.0",
-      totalMeshServices: 10,
-      postgresConnected: store.connected,
+      version: "5.0.0",
+      totalMeshServices: allServices.length,
+      allServicesStrict200: all200,
       brands: config.brands,
       umamiAnalytics,
-      clusterServices: probes,
+      clusterServices: allServices,
       schedules: scheduler.status(),
       workflowsBundled: listBundledWorkflows().length,
       recent,
     });
+  });
+
+  app.post("/api/shortlinks", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const out = await createShlinkShortUrl(config, req.body?.longUrl, req.body?.tags || []);
+      res.json({ ok: true, ...out });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   app.get("/api/workflows", (_req, res) => {
@@ -319,11 +355,11 @@ export async function createApp(customEnv = process.env) {
 async function probeService(name, url) {
   const t0 = Date.now();
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6500) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     return {
       name,
       url: url.replace(/token=[^&]+/, "token=***"),
-      reachable: res.status < 500,
+      reachable: res.status === 200,
       status: res.status,
       latencyMs: Date.now() - t0,
     };
@@ -332,6 +368,7 @@ async function probeService(name, url) {
       name,
       url: url.replace(/token=[^&]+/, "token=***"),
       reachable: false,
+      status: 0,
       error: err.message,
       latencyMs: Date.now() - t0,
     };

@@ -1,13 +1,126 @@
+import net from "node:net";
 import { runLiveSeoCycle } from "./seoEngine.js";
 import { runPaidAdsOptimizationCycle } from "./adsEngine.js";
 import { runSocialCadenceSlot } from "./socialEngine.js";
 
-// 1. Native Serper.dev JSON Bridge powered by Self-Hosted SearXNG + OpenSERP v2.1 (for SerpBear)
+// 0. Zero-Dependency Native TCP Redis RESP Client (IPv4 + IPv6 Railway Private Mesh)
+export async function pingRedis(redisUrl = "") {
+  const t0 = Date.now();
+  if (!redisUrl) {
+    return { name: "redis", url: "railway-private-redis:6379", reachable: false, status: 503, latencyMs: 0 };
+  }
+  try {
+    const parsed = new URL(redisUrl);
+    const host = parsed.hostname;
+    const port = Number(parsed.port || 6379);
+    const username = decodeURIComponent(parsed.username || "default");
+    const password = decodeURIComponent(parsed.password || "");
+
+    const reply = await new Promise((resolve, reject) => {
+      const sock = net.createConnection({ host, port, family: 0 });
+      let buf = "";
+      const timer = setTimeout(() => {
+        sock.destroy();
+        reject(new Error("redis_timeout"));
+      }, 5000);
+
+      sock.on("connect", () => {
+        if (password) {
+          sock.write(`*3\r\n$4\r\nAUTH\r\n$${Buffer.byteLength(username)}\r\n${username}\r\n$${Buffer.byteLength(password)}\r\n${password}\r\n`);
+        }
+        sock.write("*1\r\n$4\r\nPING\r\n");
+      });
+
+      sock.on("data", (chunk) => {
+        buf += chunk.toString("utf8");
+        if (buf.includes("+PONG")) {
+          clearTimeout(timer);
+          sock.end();
+          resolve("PONG");
+        } else if (buf.includes("-WRONGPASS") || buf.includes("-NOAUTH")) {
+          clearTimeout(timer);
+          sock.destroy();
+          reject(new Error(buf.trim()));
+        }
+      });
+
+      sock.on("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    return {
+      name: "redis",
+      url: "railway-private-redis:6379",
+      reachable: reply === "PONG",
+      status: 200,
+      detail: reply,
+      latencyMs: Date.now() - t0,
+    };
+  } catch (err) {
+    return {
+      name: "redis",
+      url: "railway-private-redis:6379",
+      reachable: false,
+      status: 500,
+      error: err.message,
+      latencyMs: Date.now() - t0,
+    };
+  }
+}
+
+// 1. Shlink Self-Hosted Shortlink + QR Code Attribution Generator
+export async function createShlinkShortUrl(config, longUrl, tags = []) {
+  const base = config.shlinkUrl || config.shlinkPublicUrl;
+  if (!base || !config.shlinkApiKey || !longUrl) {
+    return { shortened: false, shortUrl: longUrl, qrCodeUrl: null };
+  }
+  try {
+    const res = await fetch(`${base}/rest/v3/short-urls`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Api-Key": config.shlinkApiKey,
+      },
+      body: JSON.stringify({
+        longUrl,
+        findIfExists: true,
+        tags: tags.filter(Boolean),
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const body = await res.json();
+      const shortUrl = body.shortUrl || longUrl;
+      return {
+        shortened: true,
+        shortUrl,
+        shortCode: body.shortCode || null,
+        qrCodeUrl: `${shortUrl}/qr-code?size=400`,
+      };
+    }
+    return { shortened: false, shortUrl: longUrl, status: res.status };
+  } catch (err) {
+    return { shortened: false, shortUrl: longUrl, note: err.message };
+  }
+}
+
+// 2. Native Serper.dev JSON Bridge powered by Self-Hosted SearXNG + OpenSERP v2.1 (for SerpBear)
+const serpMemoryCache = new Map();
+
 export async function handleSerperBridgeSearch(config, queryParams = {}) {
   const q = String(queryParams.q || "").trim();
   const page = Math.max(1, Number(queryParams.page || 1));
   if (!q) {
     return { searchParameters: { q, page }, organic: [] };
+  }
+
+  const cacheKey = `${q.toLowerCase()}|${page}`;
+  const cached = serpMemoryCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+    return cached.data;
   }
 
   const organic = [];
@@ -59,13 +172,15 @@ export async function handleSerperBridgeSearch(config, queryParams = {}) {
     }
   }
 
-  return {
+  const result = {
     searchParameters: { q, gl: queryParams.gl || "ID", hl: queryParams.hl || "id", page },
     organic,
   };
+  serpMemoryCache.set(cacheKey, { ts: Date.now(), data: result });
+  return result;
 }
 
-// 2. Umami First-Party Analytics Stats Puller for muse.deepocean.studio & daftarmitra.co
+// 3. Umami First-Party Analytics Stats Puller for muse.deepocean.studio & daftarmitra.co
 export async function fetchUmamiBrandStats(config) {
   const umamiBase = config.umamiUrl || config.umamiPublicUrl;
   const umamiToken = process.env.UMAMI_API_TOKEN || "";
@@ -105,7 +220,7 @@ export async function fetchUmamiBrandStats(config) {
   return { configured: true, websites: out };
 }
 
-// 3. JSON-RPC 2.0 Streamable HTTP MCP Server for AdClaw & External AI Agents (/mcp)
+// 4. JSON-RPC 2.0 Streamable HTTP MCP Server for AdClaw & External AI Agents (/mcp)
 const MCP_TOOLS = [
   {
     name: "audit_brand_seo",
@@ -113,8 +228,8 @@ const MCP_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        targetUrl: { type: "string", description: "Target URL (e.g. https://muse.deepocean.studio or https://daftarmitra.co)" },
-        keyword: { type: "string", description: "Target Indonesian keyword" },
+        targetUrl: { type: "string" },
+        keyword: { type: "string" },
       },
     },
   },
@@ -130,13 +245,25 @@ const MCP_TOOLS = [
   },
   {
     name: "dispatch_social_brief",
-    description: "Generate and dispatch an 8-pillar zero-link-penalty 2-Slide GPT-Image-2 + Kling 3.0 social brief with UTM attribution to n8n.",
+    description: "Generate and dispatch an 8-pillar zero-link-penalty 2-Slide GPT-Image-2 + Kling 3.0 social brief with Shlink shortlink & QR attribution to n8n.",
     inputSchema: {
       type: "object",
       properties: {
         slotIndex: { type: "number" },
         keyword: { type: "string" },
       },
+    },
+  },
+  {
+    name: "create_shortlink_and_qr",
+    description: "Create a tracked Shlink short URL and 400px QR code for muse.deepocean.studio or daftarmitra.co campaigns.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        longUrl: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["longUrl"],
     },
   },
 ];
@@ -151,7 +278,7 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "4.0.0" },
+        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "5.0.0" },
       },
     };
   }
@@ -174,6 +301,8 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       data = await runPaidAdsOptimizationCycle(config, store, args);
     } else if (toolName === "dispatch_social_brief") {
       data = await runSocialCadenceSlot(config, store, args);
+    } else if (toolName === "create_shortlink_and_qr") {
+      data = await createShlinkShortUrl(config, args.longUrl, args.tags || []);
     } else {
       return { jsonrpc, id, error: { code: -32601, message: `Unknown tool: ${toolName}` } };
     }

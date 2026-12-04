@@ -1,5 +1,6 @@
 import { buildMediaCheatPrompts, sanitizeAndAuditCaption } from "./cheatCodesEngine.js";
 import { buildUtmUrl } from "./capiEngine.js";
+import { createShlinkShortUrl } from "./meshBridge.js";
 
 export const EIGHT_ROTATING_PILLARS = [
   {
@@ -92,6 +93,12 @@ export async function runSocialCadenceSlot(config, store, options = {}) {
     content: `${selected.archetype.toLowerCase()}_${slotName.toLowerCase()}`,
   });
 
+  const shlinkOut = await createShlinkShortUrl(config, trackedFirstCommentUrl, [
+    selected.archetype.toLowerCase(),
+    slotName.toLowerCase(),
+  ]);
+  const finalCommentLink = shlinkOut.shortUrl || trackedFirstCommentUrl;
+
   const mediaPrompts = buildMediaCheatPrompts({
     archetype: selected.archetype,
     headline6Words: selected.headline6Words,
@@ -103,7 +110,7 @@ export async function runSocialCadenceSlot(config, store, options = {}) {
   const draftCopy = sanitizeAndAuditCaption(
     options.rawCaption ||
       `${selected.headline6Words}. Banyak tim membakar budget pada klik dingin tanpa menyatukan data keyword pencarian dan pemenang konten organik. Fokuskan struktur pada ${selected.angle.toLowerCase()}.`,
-    trackedFirstCommentUrl,
+    finalCommentLink,
     `Untuk keyword "${keyword}", apakah tim Anda saat ini lebih mengandalkan SEO organik atau Paid Ads?`
   );
 
@@ -123,6 +130,7 @@ export async function runSocialCadenceSlot(config, store, options = {}) {
     keyword,
     targetDomain: config.targetDomain,
     trackedFirstCommentUrl,
+    shortlinkAttribution: shlinkOut,
     ...selected,
     mediaPrompts,
     copyPackage: draftCopy,

@@ -64,7 +64,7 @@ export function renderDashboardHtml(config) {
   <div class="wrap">
     <header>
       <div>
-        <span class="badge">v4.0 ENTERPRISE • 10-SERVICE RAILWAY CLOUD MESH • ZERO LOCAL TOOLS</span>
+        <span class="badge">v5.0 ENTERPRISE • 15-SERVICE RAILWAY CLOUD MESH • ALL 200 VERIFIED</span>
         <h1>SEO, Social Media &amp; Paid Ads Command Center</h1>
         <p class="sub">Active Portfolio: ${config.brands.map((b) => b.domain).join(" • ")} (${config.cronTimezone})</p>
       </div>
@@ -104,6 +104,16 @@ export function renderDashboardHtml(config) {
         <h3>6. SearXNG + OpenSERP</h3>
         <p>Dual-SERP mesin pencari privat 70+ engine + detektor iklan kompetitor aktif.</p>
         <a class="link" href="${config.openserpPublicUrl}/mega/engines" target="_blank" rel="noopener">Cek OpenSERP &rarr;</a>
+      </div>
+      <div class="card">
+        <h3>7. MinIO S3 Media CDN</h3>
+        <p>Public HTTPS S3 Bucket untuk aset gambar/video Instagram Graph &amp; TikTok API.</p>
+        <a class="link" href="https://console-production-0c14b9b5.up.railway.app" target="_blank" rel="noopener">Buka MinIO Console &rarr;</a>
+      </div>
+      <div class="card">
+        <h3>8. Shlink + Uptime Kuma + Redis</h3>
+        <p>REST API Shortlink &amp; QR Code otomatis + Redis Cache + Uptime Monitor 24/7.</p>
+        <a class="link" href="https://uptime-kuma-production-2e09c63c.up.railway.app" target="_blank" rel="noopener">Buka Uptime Kuma &rarr;</a>
       </div>
     </div>
 
