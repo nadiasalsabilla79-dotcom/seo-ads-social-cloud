@@ -75,6 +75,10 @@ test("evaluateAdCampaigns diagnoses 3-stage video funnel, Google Lost IS, and An
 test("sanitizeAndAuditCaption, media prompts, and Unicorn velocity match repo cheat codes", () => {
   const decoded = decodeEmojiShortcodes(":ocean: MUSE :robot: :gift: :infinity:");
   assert.equal(decoded, "\u{1F30A} MUSE \u{1F916} \u{1F381} \u267E\uFE0F");
+  assert.equal(
+    decodeEmojiShortcodes("\u{1F680} **MAU JADI MITRA?**\n*Catatan: resmi*"),
+    "\u{1F680} MAU JADI MITRA?\nCatatan: resmi"
+  );
 
   const cap = sanitizeAndAuditCaption("Hasil nyata — cek https://example.com di **TikTok** sekarang!", "https://example.com");
   assert.equal(cap.outboundLinksInCaption, 0);

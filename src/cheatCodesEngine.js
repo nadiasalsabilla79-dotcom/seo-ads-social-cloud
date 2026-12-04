@@ -213,6 +213,9 @@ export function decodeEmojiShortcodes(raw = "") {
   for (const [code, glyph] of Object.entries(EMOJI_SHORTCODE_MAP)) {
     out = out.split(code).join(glyph);
   }
+  out = out
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/(^|[\r\n\s])\*([^*\r\n]+)\*(?=$|[\r\n\s.,;!?])/g, "$1$2");
   return out;
 }
 

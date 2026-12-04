@@ -676,7 +676,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         } else if (placementPreset === "FEEDS_NO_AUDIENCE_NETWORK") {
           targeting.publisher_platforms = ["facebook", "instagram"];
           targeting.facebook_positions = ["feed", "facebook_reels"];
-          targeting.instagram_positions = ["stream", "explore", "reels"];
+          targeting.instagram_positions = ["stream", "reels", "story"];
         }
 
         const titleVariants = (Array.isArray(adPayload.headlineVariants) ? adPayload.headlineVariants : [])
@@ -846,7 +846,9 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           adsetId: adsetBody.id || null,
           creativeId: crBody.id || null,
           adId: adBody.id || null,
-          error: formatMetaGraphError(adBody) || formatMetaGraphError(crBody) || formatMetaGraphError(adsetBody) || null,
+          adsetError: formatMetaGraphError(adsetBody, null),
+          creativeError: formatMetaGraphError(crBody, null),
+          error: formatMetaGraphError(adsetBody) || formatMetaGraphError(crBody) || formatMetaGraphError(adBody) || null,
         };
       }
     } catch (err) {

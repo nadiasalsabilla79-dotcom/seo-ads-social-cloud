@@ -26,6 +26,39 @@ export function renderAdsStudioHtml(config, studioToken = "") {
     "#MuseAI #DeepOceanAI #MuseDeepOcean #AIIndonesia #ArtificialIntelligence #AIUnlimited #UncensoredAI #TelegramAIBot #AIAccount #TeknologiAI #ToolsAI #AsistenAI #AIGratis #DigitalTools #ProduktivitasDigital",
   ].join("\n");
 
+  const DAFTARMITRA_CAPTION = [
+    "\u{1F680} MAU JADI MITRA DRIVER ONLINE? MULAI LANGKAHMU DI SINI!",
+    "",
+    "Punya kendaraan dan ingin bergabung menjadi mitra driver online? \u{1F3CD}\uFE0F\u{1F697}",
+    "",
+    "Sekarang kamu bisa menemukan informasi dan panduan pendaftaran mitra driver melalui DAFTARMITRA.CO!",
+    "",
+    "\u2728 PILIH PLATFORM FAVORITMU:",
+    "\u{1F7E2} GOJEK",
+    "\u{1F7E2} GRAB",
+    "\u{1F7E1} MAXIM",
+    "\u{1F7E0} SHOPEEFOOD",
+    "\u{1F69A} LALAMOVE",
+    "",
+    "\u{1F4CC} APA YANG BISA KAMU TEMUKAN?",
+    "\u2705 Informasi pendaftaran mitra driver",
+    "\u2705 Panduan persyaratan pendaftaran",
+    "\u2705 Langkah-langkah pendaftaran",
+    "\u2705 Informasi berbagai platform transportasi dan layanan online",
+    "",
+    "\u{1F310} KUNJUNGI SEKARANG:",
+    "\u{1F525} https://daftarmitra.co",
+    "",
+    "Jangan bingung mencari informasi pendaftaran. Mulai dari satu portal, temukan panduan sesuai platform pilihanmu!",
+    "",
+    "DAFTARMITRA.CO",
+    "Temukan Informasinya, Mulai Langkahnya!",
+    "",
+    "Catatan: Persyaratan, proses seleksi, dan penerimaan mitra mengikuti ketentuan masing-masing platform.",
+    "",
+    "#DaftarMitra #DaftarMitraCo #MitraDriver #PendaftaranMitraDriver #DaftarDriverOnline #Gojek #Grab #Maxim #ShopeeFood #Lalamove #DriverOnlineIndonesia #MitraPengemudi #InfoPendaftaranDriver",
+  ].join("\n");
+
   const EMOJI_MAP_JSON = JSON.stringify({
     ":ocean:": "\u{1F30A}",
     ":robot:": "\u{1F916}",
@@ -617,7 +650,9 @@ export function renderAdsStudioHtml(config, studioToken = "") {
     function decodeEmojiShortcodes(text) {
       let out = String(text || '');
       Object.keys(EMOJI_SHORTCODES).forEach(k => { out = out.split(k).join(EMOJI_SHORTCODES[k]); });
-      return out;
+      return out
+        .replace(/\\*\\*([^*\\n]+)\\*\\*/g, '$1')
+        .replace(/(^|[\\r\\n\\s])\\*([^*\\r\\n]+)\\*(?=$|[\\r\\n\\s.,;!?])/g, '$1$2');
     }
 
     function syncTextPreview() {
@@ -638,14 +673,15 @@ export function renderAdsStudioHtml(config, studioToken = "") {
     function fillPreset(kind) {
       if (kind === 'mitra') {
         document.getElementById('brandDomain').value = 'daftarmitra.co';
-        document.getElementById('campaignName').value = 'DaftarMitra - Rekrutmen Driver Gojek Grab Maxim Shopee';
-        document.getElementById('odaxObjective').value = 'OUTCOME_LEADS';
+        document.getElementById('campaignName').value = 'DaftarMitra.co - Pendaftaran Mitra Driver Online';
+        document.getElementById('odaxObjective').value = 'OUTCOME_TRAFFIC';
         document.getElementById('conversionEvent').value = 'LEAD';
         document.getElementById('ctaBtn').value = 'SIGN_UP';
-        document.getElementById('headline').value = 'Daftar Mitra Driver Online Resmi Di HP';
-        document.getElementById('primaryText').value = 'Pra-registrasi kemitraan driver Gojek, Grab, Maxim, dan Shopee Driver dalam 1 portal ringan yang ramah semua handphone.';
-        document.getElementById('destUrl').value = 'https://daftarmitra.co';
-        document.getElementById('spyKw').value = 'daftar mitra driver gojek online';
+        document.getElementById('headline').value = 'DAFTAR JADI MITRA DRIVER ONLINE!';
+        document.getElementById('primaryText').value = ${JSON.stringify(DAFTARMITRA_CAPTION)};
+        document.getElementById('preserveExactCaption').checked = true;
+        document.getElementById('destUrl').value = 'https://daftarmitra.co/';
+        document.getElementById('spyKw').value = 'daftar mitra driver gojek grab maxim lalamove';
       } else {
         document.getElementById('brandDomain').value = 'muse.deepocean.studio';
         document.getElementById('campaignName').value = 'Muse DeepOcean - 1B Token Free AI Account';
