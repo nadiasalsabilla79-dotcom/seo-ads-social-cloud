@@ -341,6 +341,13 @@ export async function verifyMetaConnection(metaCfg = {}) {
   }
 }
 
+function formatMetaGraphError(body, fallback = null) {
+  const e = body?.error;
+  if (!e) return fallback;
+  const detail = [e.error_user_title, e.error_user_msg].filter(Boolean).join(" — ");
+  return detail ? `${detail} (code ${e.code}/${e.error_subcode || 0})` : e.message || fallback;
+}
+
 export async function publishAdToMetaApis(metaCfg, adPayload) {
   const version = metaCfg.metaGraphVersion || "v25.0";
   const token = String(metaCfg.metaAccessToken || "").trim();
@@ -575,6 +582,8 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
       if (budgetMode === "CBO") {
         campaignPayload.daily_budget = dailyBudget;
         campaignPayload.bid_strategy = bidStrategy;
+      } else {
+        campaignPayload.is_adset_budget_sharing_enabled = Boolean(adPayload.adsetBudgetSharing);
       }
 
       const campRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/campaigns`, {
@@ -593,10 +602,11 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           budgetMode,
           step: "create_campaign",
           status: campRes.status,
-          error: campBody.error?.message || "Campaign creation failed",
+          error: formatMetaGraphError(campBody, "Campaign creation failed"),
         };
       } else {
         let optimizationGoal = "LINK_CLICKS";
+        let destinationType;
         let promotedObject;
         if (["OUTCOME_SALES", "OUTCOME_LEADS"].includes(objective) && pixelId) {
           optimizationGoal = "OFFSITE_CONVERSIONS";
@@ -605,6 +615,10 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
             custom_event_type:
               adPayload.conversionEvent || (objective === "OUTCOME_SALES" ? "PURCHASE" : "LEAD"),
           };
+        } else if (objective === "OUTCOME_TRAFFIC") {
+          optimizationGoal = "LINK_CLICKS";
+          destinationType = "WEBSITE";
+          promotedObject = { page_id: pageId };
         } else if (objective === "OUTCOME_AWARENESS") {
           optimizationGoal = "REACH";
         } else if (objective === "OUTCOME_ENGAGEMENT") {
@@ -690,6 +704,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           adsetPayload.daily_budget = dailyBudget;
           adsetPayload.bid_strategy = bidStrategy;
         }
+        if (destinationType) adsetPayload.destination_type = destinationType;
         if (promotedObject) adsetPayload.promoted_object = promotedObject;
         if (useDco) adsetPayload.is_dynamic_creative = true;
         if (["COST_CAP", "BID_CAP"].includes(bidStrategy)) {
@@ -831,7 +846,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           adsetId: adsetBody.id || null,
           creativeId: crBody.id || null,
           adId: adBody.id || null,
-          error: adBody.error?.message || crBody.error?.message || adsetBody.error?.message || null,
+          error: formatMetaGraphError(adBody) || formatMetaGraphError(crBody) || formatMetaGraphError(adsetBody) || null,
         };
       }
     } catch (err) {

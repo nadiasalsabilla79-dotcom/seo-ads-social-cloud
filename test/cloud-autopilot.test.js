@@ -143,16 +143,19 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
 
-    // Verify Visual Ad Upload Studio (/ads-studio), Connect Meta Wizard (/connect-meta), QR SVG endpoint (/api/qr), Meta status, CSV export, and campaigns feed
-    const [studioRes, connectMetaRes, qrRes, campRes, metaRes, csvGoogleRes, csvTikTokRes] = await Promise.all([
+    // Verify Visual Ad Upload Studio (/ads-studio), Connect Meta Wizard (/connect-meta), /privacy, QR SVG endpoint (/api/qr), Meta status, CSV export, and campaigns feed
+    const [studioRes, connectMetaRes, privacyRes, qrRes, campRes, metaRes, csvGoogleRes, csvTikTokRes] = await Promise.all([
       fetch(`${base}/ads-studio`),
       fetch(`${base}/connect-meta`),
+      fetch(`${base}/privacy`),
       fetch(`${base}/api/qr?url=${encodeURIComponent("https://muse.deepocean.studio")}`),
       fetch(`${base}/api/ads/campaigns`),
       fetch(`${base}/api/meta/status`),
       fetch(`${base}/api/ads/pro/export-csv?platform=google_ads_editor&brandDomain=muse.deepocean.studio`),
       fetch(`${base}/api/ads/pro/export-csv?platform=tiktok_ads&brandDomain=daftarmitra.co`),
     ]);
+    assert.equal(privacyRes.status, 200);
+    assert.ok((await privacyRes.text()).includes("User Data Deletion"));
     assert.equal(studioRes.status, 200);
     const studioHtml = await studioRes.text();
     assert.ok(studioHtml.includes("Upload Materi Iklan"));

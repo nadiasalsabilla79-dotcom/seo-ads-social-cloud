@@ -368,6 +368,11 @@ export async function createApp(customEnv = process.env) {
     });
   });
 
+  app.get("/privacy", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy Policy & User Data Deletion — DeepOcean Muse &amp; DaftarMitra Cloud Autopilot</title><style>body{font-family:system-ui,sans-serif;max-width:780px;margin:40px auto;padding:0 18px;background:#070a10;color:#e2e8f0;line-height:1.65}h1,h2{color:#38bdf8}a{color:#10b981}</style></head><body><h1>Privacy Policy &amp; User Data Deletion</h1><p>Layanan <strong>Muse DeepOcean &amp; DaftarMitra Cloud Autopilot</strong> (Meta App ID <code>1505019661525537</code>) mengelola kampanye iklan, analitik, dan aset halaman Facebook/Instagram resmi milik pemilik akun yang terhubung secara sah melalui Meta Marketing &amp; Graph API v25.0.</p><h2>Penggunaan Data</h2><ul><li>Data kampanye, insight, dan Page hanya digunakan untuk pembuatan dan optimasi iklan pemilik akun di <a href="https://muse.deepocean.studio/">muse.deepocean.studio</a> dan <a href="https://daftarmitra.co/">daftarmitra.co</a>.</li><li>Kami tidak memperjualbelikan atau membagikan data pribadi pengguna kepada pihak ketiga mana pun.</li></ul><h2>Penghapusan Data Pengguna (User Data Deletion)</h2><p>Anda dapat mencabut izin aplikasi kapan saja melalui Facebook Settings &rarr; Business Integrations atau menghubungi administrator domain terkait di <code>privacy@deepocean.studio</code> untuk penghapusan permanen token dan log terkait.</p></body></html>`);
+  });
+
   app.get("/api/meta/status", async (_req, res) => {
     try {
       const status = await verifyMetaConnection(config);
