@@ -129,7 +129,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "5.3.0");
+    assert.equal(hBody.version, "5.4.0");
     assert.equal(hBody.authProtected, true);
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
@@ -145,6 +145,9 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     assert.equal(studioRes.status, 200);
     const studioHtml = await studioRes.text();
     assert.ok(studioHtml.includes("Upload Materi Iklan"));
+    assert.ok(studioHtml.includes("targetPageId"));
+    assert.ok(studioHtml.includes("targetAdAccountId"));
+    assert.ok(studioHtml.includes("metaAdStatus"));
     assert.equal(connectMetaRes.status, 200);
     const connectMetaHtml = await connectMetaRes.text();
     assert.ok(connectMetaHtml.includes("Hubungkan API Meta"));
@@ -173,7 +176,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(mcpInit.status, 200);
     const mcpInitBody = await mcpInit.json();
-    assert.equal(mcpInitBody.result.serverInfo.version, "5.3.0");
+    assert.equal(mcpInitBody.result.serverInfo.version, "5.4.0");
 
     const mcpTools = await fetch(`${base}/mcp`, {
       method: "POST",

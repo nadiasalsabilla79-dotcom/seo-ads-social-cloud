@@ -55,6 +55,8 @@ export async function createApp(customEnv = process.env) {
       config.metaPixelId = savedMeta.metaPixelId;
       process.env.META_PIXEL_ID = config.metaPixelId;
     }
+    if (Array.isArray(savedMeta.metaPagesCatalog)) config.metaPagesCatalog = savedMeta.metaPagesCatalog;
+    if (Array.isArray(savedMeta.metaAdAccountsCatalog)) config.metaAdAccountsCatalog = savedMeta.metaAdAccountsCatalog;
   }
   if (savedOauth) {
     if (savedOauth.metaAppId && !config.metaAppId) config.metaAppId = savedOauth.metaAppId;
@@ -145,7 +147,7 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "5.3.0",
+      version: "5.4.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       authProtected: Boolean(config.autopilotApiToken),
@@ -181,7 +183,7 @@ export async function createApp(customEnv = process.env) {
 
   app.get("/llms.txt", (_req, res) => {
     res.type("text/plain").send(
-      `# Cloud SEO, Social Media & Paid Ads Autopilot (v5.3.0)\n` +
+      `# Cloud SEO, Social Media & Paid Ads Autopilot (v5.4.0)\n` +
         `> 100% Railway Cloud 15-service mesh managing muse.deepocean.studio and daftarmitra.co.\n\n` +
         `- Health: ${config.selfPublicUrl}/healthz\n` +
         `- Visual Ad Upload Studio: ${config.selfPublicUrl}/ads-studio\n` +
@@ -331,7 +333,7 @@ export async function createApp(customEnv = process.env) {
 
     res.json({
       ok: true,
-      version: "5.3.0",
+      version: "5.4.0",
       adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
       connectMetaUrl: `${config.selfPublicUrl}/connect-meta`,
       metaApiConfigured: Boolean(config.metaAccessToken || config.metaPageAccessToken),
@@ -371,9 +373,16 @@ export async function createApp(customEnv = process.env) {
       const incomingToken = String(body.metaAccessToken || "").trim();
       if (incomingToken) config.metaAccessToken = incomingToken;
 
+      const tokenForDiscovery = incomingToken || config.metaAccessToken || "";
       let discovered = null;
-      if (incomingToken) {
-        discovered = await discoverMetaAssetsFromToken(incomingToken, config.metaGraphVersion);
+      if (tokenForDiscovery) {
+        discovered = await discoverMetaAssetsFromToken(tokenForDiscovery, config.metaGraphVersion);
+        if (Array.isArray(discovered?.pages) && discovered.pages.length > 0) {
+          config.metaPagesCatalog = discovered.pages;
+        }
+        if (Array.isArray(discovered?.adAccounts) && discovered.adAccounts.length > 0) {
+          config.metaAdAccountsCatalog = discovered.adAccounts;
+        }
       }
 
       const explicitPageId = body.metaPageId !== undefined ? String(body.metaPageId).trim() : "";
@@ -384,7 +393,7 @@ export async function createApp(customEnv = process.env) {
       }
 
       const explicitPageToken = body.metaPageAccessToken !== undefined ? String(body.metaPageAccessToken).trim() : "";
-      const matchedPage = discovered?.pages?.find((p) => p.id === config.metaPageId);
+      const matchedPage = (discovered?.pages || config.metaPagesCatalog || []).find((p) => p.id === config.metaPageId);
       const autoPageToken = matchedPage?.accessToken || discovered?.autoSelected?.pageAccessToken || "";
       if (explicitPageToken || autoPageToken) {
         config.metaPageAccessToken = explicitPageToken || autoPageToken;
@@ -402,8 +411,11 @@ export async function createApp(customEnv = process.env) {
         config.metaAdAccountId = explicitAcct || autoAcct;
       }
 
+      const matchedAcct = (discovered?.adAccounts || config.metaAdAccountsCatalog || []).find(
+        (a) => a.id === config.metaAdAccountId
+      );
       const explicitPixel = body.metaPixelId !== undefined ? String(body.metaPixelId).trim() : "";
-      const autoPixel = discovered?.autoSelected?.pixelId || "";
+      const autoPixel = matchedAcct?.pixels?.[0]?.id || discovered?.autoSelected?.pixelId || "";
       if (explicitPixel || autoPixel || body.metaPixelId !== undefined) {
         config.metaPixelId = explicitPixel || autoPixel;
         process.env.META_PIXEL_ID = config.metaPixelId;
@@ -416,16 +428,21 @@ export async function createApp(customEnv = process.env) {
         metaAdAccountId: config.metaAdAccountId,
         metaIgUserId: config.metaIgUserId || "",
         metaPixelId: config.metaPixelId || "",
+        metaPagesCatalog: config.metaPagesCatalog || [],
+        metaAdAccountsCatalog: config.metaAdAccountsCatalog || [],
       });
 
-      const n8nSync = await syncMetaTokenToN8n(config, config.metaPageAccessToken || config.metaAccessToken);
+      const n8nSync = await syncMetaTokenToN8n(config, {
+        userToken: config.metaAccessToken,
+        pageToken: config.metaPageAccessToken || config.metaAccessToken,
+      });
       const verification = await verifyMetaConnection(config);
       res.json({
         ok: true,
         savedToCloudPostgres: true,
         n8nSync,
-        discoveredPagesCount: discovered?.pages?.length || 0,
-        discoveredAdAccountsCount: discovered?.adAccounts?.length || 0,
+        discoveredPagesCount: (config.metaPagesCatalog || []).length,
+        discoveredAdAccountsCount: (config.metaAdAccountsCatalog || []).length,
         ...verification,
       });
     } catch (err) {
@@ -539,6 +556,10 @@ export async function createApp(customEnv = process.env) {
 
       const discovered = await discoverMetaAssetsFromToken(finalToken, config.metaGraphVersion);
       config.metaAccessToken = finalToken;
+      if (Array.isArray(discovered.pages) && discovered.pages.length > 0) config.metaPagesCatalog = discovered.pages;
+      if (Array.isArray(discovered.adAccounts) && discovered.adAccounts.length > 0) {
+        config.metaAdAccountsCatalog = discovered.adAccounts;
+      }
       if (discovered.autoSelected?.pageId) config.metaPageId = discovered.autoSelected.pageId;
       if (discovered.autoSelected?.pageAccessToken) config.metaPageAccessToken = discovered.autoSelected.pageAccessToken;
       if (discovered.autoSelected?.igUserId) config.metaIgUserId = discovered.autoSelected.igUserId;
@@ -555,9 +576,14 @@ export async function createApp(customEnv = process.env) {
         metaAdAccountId: config.metaAdAccountId || "",
         metaIgUserId: config.metaIgUserId || "",
         metaPixelId: config.metaPixelId || "",
+        metaPagesCatalog: config.metaPagesCatalog || [],
+        metaAdAccountsCatalog: config.metaAdAccountsCatalog || [],
       });
 
-      await syncMetaTokenToN8n(config, config.metaPageAccessToken || config.metaAccessToken);
+      await syncMetaTokenToN8n(config, {
+        userToken: config.metaAccessToken,
+        pageToken: config.metaPageAccessToken || config.metaAccessToken,
+      });
       return res.redirect("/connect-meta?connected=1");
     } catch (err) {
       return res.redirect(`/connect-meta?oauth_error=${encodeURIComponent(err.message)}`);
@@ -581,6 +607,9 @@ export async function createApp(customEnv = process.env) {
         base64Data = "",
         brandDomain = "muse.deepocean.studio",
         campaignName = "Cloud Ad Campaign",
+        metaPageId = "",
+        metaAdAccountId = "",
+        metaAdStatus = "PAUSED",
         channels = ["meta_paid_ads", "fb_ig_organic"],
         dailyBudgetIdr = 150000,
         cta = "SHOP_NOW",
@@ -624,6 +653,9 @@ export async function createApp(customEnv = process.env) {
       const launchPayload = {
         brandDomain,
         campaignName,
+        metaPageId: String(metaPageId || config.metaPageId || "").trim(),
+        metaAdAccountId: String(metaAdAccountId || config.metaAdAccountId || "").trim(),
+        metaAdStatus: metaAdStatus === "ACTIVE" ? "ACTIVE" : "PAUSED",
         channels: Array.isArray(channels) ? channels : [String(channels)],
         dailyBudgetIdr: Number(dailyBudgetIdr || 0),
         cta,
@@ -799,7 +831,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}`) {
   createApp().then(({ app, config }) => {
     app.listen(config.port, "0.0.0.0", () => {
       console.log(
-        `[seo-ads-social-cloud v5.3.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
+        `[seo-ads-social-cloud v5.4.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
       );
     });
   });

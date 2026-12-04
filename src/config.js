@@ -126,6 +126,8 @@ export function loadConfig(env = process.env) {
     metaAdAccountId: env.META_AD_ACCOUNT_ID || "",
     metaPixelId: env.META_PIXEL_ID || "",
     metaAccessToken: env.META_ACCESS_TOKEN || "",
+    metaPagesCatalog: [],
+    metaAdAccountsCatalog: [],
     metaAppId: env.META_APP_ID || "",
     metaAppSecret: env.META_APP_SECRET || "",
 

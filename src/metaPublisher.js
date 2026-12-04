@@ -61,8 +61,12 @@ export async function discoverMetaAssetsFromToken(rawToken = "", version = "v25.
 
     const firstPage = pages[0] || null;
     const firstIgPage = pages.find((p) => p.igUserId) || firstPage || null;
-    const firstAcct = adAccounts[0] || null;
-    const firstAcctWithPixel = adAccounts.find((a) => a.pixels.length > 0) || firstAcct || null;
+    const activeAcct = adAccounts.find((a) => Number(a.accountStatus) === 1) || adAccounts[0] || null;
+    const firstAcctWithPixel =
+      (activeAcct && activeAcct.pixels.length > 0 ? activeAcct : null) ||
+      adAccounts.find((a) => a.pixels.length > 0) ||
+      activeAcct ||
+      null;
     const firstPixel = firstAcctWithPixel?.pixels?.[0] || null;
 
     const autoSelected = {
@@ -71,8 +75,8 @@ export async function discoverMetaAssetsFromToken(rawToken = "", version = "v25.
       pageAccessToken: firstPage?.accessToken || "",
       igUserId: firstIgPage?.igUserId || "",
       igUsername: firstIgPage?.igUsername || "",
-      adAccountId: firstAcct?.id || "",
-      adAccountName: firstAcct?.name || "",
+      adAccountId: activeAcct?.id || "",
+      adAccountName: activeAcct?.name || "",
       pixelId: firstPixel?.id || "",
     };
 
@@ -105,12 +109,68 @@ export async function discoverMetaAssetsFromToken(rawToken = "", version = "v25.
   }
 }
 
-export async function syncMetaTokenToN8n(config, pageOrUserToken = "") {
+async function upsertSingleN8nFacebookCred(n8nBase, headers, existingItems, credName, tokenValue) {
+  if (!tokenValue) return { synced: false, reason: "empty_token" };
+  try {
+    const match =
+      existingItems.find((c) => c.type === "facebookGraphApi" && c.name === credName) ||
+      (credName === "Facebook Graph API"
+        ? existingItems.find((c) => c.type === "facebookGraphApi" && /facebook/i.test(c.name || ""))
+        : null);
+
+    if (match?.id) {
+      const patchRes = await fetch(`${n8nBase}/api/v1/credentials/${encodeURIComponent(match.id)}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          name: credName,
+          type: "facebookGraphApi",
+          data: { accessToken: tokenValue },
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (patchRes.ok) {
+        return { synced: true, action: "updated", credentialId: match.id, name: credName };
+      }
+    }
+
+    const postRes = await fetch(`${n8nBase}/api/v1/credentials`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        name: credName,
+        type: "facebookGraphApi",
+        data: { accessToken: tokenValue },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const postBody = await postRes.json().catch(() => ({}));
+    return {
+      synced: Boolean(postRes.ok),
+      action: postRes.ok ? "created" : "post_failed",
+      status: postRes.status,
+      credentialId: postBody.id || match?.id || null,
+      name: credName,
+      error: postRes.ok ? null : postBody.message || null,
+    };
+  } catch (err) {
+    return { synced: false, name: credName, error: err.message };
+  }
+}
+
+export async function syncMetaTokenToN8n(config, tokensArg = "") {
   const n8nBase = (config?.n8nInternalUrl || "").replace(/\/+$/, "");
   const n8nApiKey = String(config?.n8nApiKey || "").trim();
-  const token = String(pageOrUserToken || "").trim();
+  const userToken =
+    typeof tokensArg === "object" && tokensArg !== null
+      ? String(tokensArg.userToken || "").trim()
+      : String(tokensArg || "").trim();
+  const pageToken =
+    typeof tokensArg === "object" && tokensArg !== null
+      ? String(tokensArg.pageToken || userToken).trim()
+      : String(tokensArg || "").trim();
 
-  if (!n8nBase || !n8nApiKey || !token) {
+  if (!n8nBase || !n8nApiKey || (!userToken && !pageToken)) {
     return { synced: false, reason: "missing_n8n_url_api_key_or_token" };
   }
 
@@ -121,58 +181,26 @@ export async function syncMetaTokenToN8n(config, pageOrUserToken = "") {
       Accept: "application/json",
     };
 
-    let targetCredId = null;
-    let targetCredName = "Facebook Graph API";
-    const listRes = await fetch(`${n8nBase}/api/v1/credentials?limit=50`, {
+    let existingItems = [];
+    const listRes = await fetch(`${n8nBase}/api/v1/credentials?limit=100`, {
       headers,
       signal: AbortSignal.timeout(8000),
     }).catch(() => null);
-
     if (listRes && listRes.ok) {
       const listBody = await listRes.json().catch(() => ({}));
-      const items = Array.isArray(listBody?.data) ? listBody.data : [];
-      const match =
-        items.find((c) => c.type === "facebookGraphApi") ||
-        items.find((c) => /facebook/i.test(c.name || ""));
-      if (match?.id) {
-        targetCredId = match.id;
-        targetCredName = match.name || targetCredName;
-      }
+      existingItems = Array.isArray(listBody?.data) ? listBody.data : [];
     }
 
-    if (targetCredId) {
-      const patchRes = await fetch(`${n8nBase}/api/v1/credentials/${encodeURIComponent(targetCredId)}`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({
-          name: targetCredName,
-          type: "facebookGraphApi",
-          data: { accessToken: token },
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-      if (patchRes.ok) {
-        return { synced: true, action: "updated", credentialId: targetCredId };
-      }
-    }
+    const [pageCred, adsCred] = await Promise.all([
+      upsertSingleN8nFacebookCred(n8nBase, headers, existingItems, "Facebook Graph API", pageToken || userToken),
+      upsertSingleN8nFacebookCred(n8nBase, headers, existingItems, "Meta Ads Manager User API", userToken || pageToken),
+    ]);
 
-    const postRes = await fetch(`${n8nBase}/api/v1/credentials`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        name: "Facebook Graph API",
-        type: "facebookGraphApi",
-        data: { accessToken: token },
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const postBody = await postRes.json().catch(() => ({}));
     return {
-      synced: Boolean(postRes.ok),
-      action: postRes.ok ? "created" : "post_failed",
-      status: postRes.status,
-      credentialId: postBody.id || targetCredId || null,
-      error: postRes.ok ? null : postBody.message || null,
+      synced: Boolean(pageCred.synced || adsCred.synced),
+      pageCredential: pageCred,
+      adsManagerCredential: adsCred,
+      credentialId: pageCred.credentialId || adsCred.credentialId || null,
     };
   } catch (err) {
     return { synced: false, error: err.message };
@@ -189,6 +217,26 @@ export async function verifyMetaConnection(metaCfg = {}) {
   const adAccountId = rawAcct ? (rawAcct.startsWith("act_") ? rawAcct : `act_${rawAcct}`) : "";
   const pixelId = String(metaCfg.metaPixelId || "").trim();
 
+  const availablePages = Array.isArray(metaCfg.metaPagesCatalog)
+    ? metaCfg.metaPagesCatalog.map((p) => ({
+        id: String(p.id || ""),
+        name: p.name || String(p.id || ""),
+        igUserId: p.igUserId || "",
+        igUsername: p.igUsername || "",
+      }))
+    : [];
+
+  const availableAdAccounts = Array.isArray(metaCfg.metaAdAccountsCatalog)
+    ? metaCfg.metaAdAccountsCatalog.map((a) => ({
+        id: String(a.id || ""),
+        accountId: a.accountId || "",
+        name: a.name || String(a.id || ""),
+        currency: a.currency || "IDR",
+        accountStatus: a.accountStatus ?? null,
+        pixels: Array.isArray(a.pixels) ? a.pixels : [],
+      }))
+    : [];
+
   if (!token && !pageToken) {
     return {
       connected: false,
@@ -200,6 +248,8 @@ export async function verifyMetaConnection(metaCfg = {}) {
       igUserId: igUserId || null,
       adAccountId: adAccountId || null,
       pixelId: pixelId || null,
+      availablePages,
+      availableAdAccounts,
       oauthConfigured: Boolean(metaCfg.metaAppId && metaCfg.metaAppSecret),
       message: "META_ACCESS_TOKEN belum diisi. Hubungkan lewat /connect-meta atau panel Koneksi Meta.",
     };
@@ -270,6 +320,8 @@ export async function verifyMetaConnection(metaCfg = {}) {
       igUserId: igUserId || null,
       adAccountId: adAccountId || null,
       pixelId: pixelId || null,
+      availablePages,
+      availableAdAccounts,
       oauthConfigured: Boolean(metaCfg.metaAppId && metaCfg.metaAppSecret),
       checks,
     };
@@ -281,6 +333,8 @@ export async function verifyMetaConnection(metaCfg = {}) {
       tokenConfigured: true,
       hasPageToken: Boolean(metaCfg.metaPageAccessToken),
       maskedToken,
+      availablePages,
+      availableAdAccounts,
       oauthConfigured: Boolean(metaCfg.metaAppId && metaCfg.metaAppSecret),
       error: err.message,
     };
@@ -290,10 +344,15 @@ export async function verifyMetaConnection(metaCfg = {}) {
 export async function publishAdToMetaApis(metaCfg, adPayload) {
   const version = metaCfg.metaGraphVersion || "v25.0";
   const token = String(metaCfg.metaAccessToken || "").trim();
-  const pageToken = String(metaCfg.metaPageAccessToken || token).trim();
-  const pageId = String(metaCfg.metaPageId || "").trim();
-  const igUserId = String(metaCfg.metaIgUserId || "").trim();
-  const rawAcct = String(metaCfg.metaAdAccountId || "").trim();
+  const pageId = String(adPayload.metaPageId || metaCfg.metaPageId || "").trim();
+  const catalogPage = Array.isArray(metaCfg.metaPagesCatalog)
+    ? metaCfg.metaPagesCatalog.find((p) => String(p.id) === pageId)
+    : null;
+  const pageToken = String(
+    catalogPage?.accessToken || (pageId === metaCfg.metaPageId ? metaCfg.metaPageAccessToken : "") || token
+  ).trim();
+  const igUserId = String(adPayload.metaIgUserId || catalogPage?.igUserId || metaCfg.metaIgUserId || "").trim();
+  const rawAcct = String(adPayload.metaAdAccountId || metaCfg.metaAdAccountId || "").trim();
   const adAccountId = rawAcct ? (rawAcct.startsWith("act_") ? rawAcct : `act_${rawAcct}`) : "";
 
   if (!token && !pageToken) {
@@ -307,9 +366,14 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
   const adsToken = token || pageToken;
   const channels = Array.isArray(adPayload.channels) ? adPayload.channels : [];
   const isVideo = String(adPayload.mediaMime || "").startsWith("video/");
-  const results = { executed: true, graphVersion: version };
+  const results = {
+    executed: true,
+    graphVersion: version,
+    selectedPageId: pageId || null,
+    selectedAdAccountId: adAccountId || null,
+  };
 
-  // 1. Organic FB Page + IG Business Publishing (uses metaPageAccessToken when available + 15s/20s Delayed First Comment)
+  // 1. Organic FB Page + IG Business Publishing (auto-resolved per-page permanent accessToken + 15s/20s Delayed First Comment)
   if (channels.includes("fb_ig_organic") && pageId) {
     try {
       let postId = null;
@@ -332,6 +396,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         results.facebookPage = {
           ok: vRes.ok,
           status: vRes.status,
+          pageId,
           format: "video_reel",
           postId,
           error: vBody.error?.message || null,
@@ -354,6 +419,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         results.facebookPage = {
           ok: pRes.ok,
           status: pRes.status,
+          pageId,
           format: "photo_feed",
           postId,
           error: pBody.error?.message || null,
@@ -372,7 +438,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         results.facebookFirstComment = { scheduledInSeconds: delayMs / 1000 };
       }
     } catch (err) {
-      results.facebookPage = { ok: false, error: err.message };
+      results.facebookPage = { ok: false, pageId, error: err.message };
     }
   }
 
@@ -436,6 +502,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
       if (!campRes.ok || !campBody.id) {
         results.metaAdsManager = {
           ok: false,
+          adAccountId,
           step: "create_campaign",
           status: campRes.status,
           error: campBody.error?.message || "Campaign creation failed",
@@ -507,6 +574,8 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
 
         results.metaAdsManager = {
           ok: Boolean(campBody.id && adsetBody.id && crBody.id && adResOk),
+          adAccountId,
+          pageId,
           launchMode: adStatus,
           campaignId: campBody.id,
           adsetId: adsetBody.id || null,
@@ -516,7 +585,7 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         };
       }
     } catch (err) {
-      results.metaAdsManager = { ok: false, error: err.message };
+      results.metaAdsManager = { ok: false, adAccountId, error: err.message };
     }
   }
 

@@ -149,6 +149,27 @@ export function renderAdsStudioHtml(config, studioToken = "") {
         <label>Nama Kampanye</label>
         <input id="campaignName" value="Muse - Promo AI Tools &amp; Streaming QRIS Instan" />
 
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+          <div>
+            <label>Pilih Facebook Page Tujuan (Auto dari Meta)</label>
+            <select id="targetPageId">
+              <option value="">-- Memuat daftar Page Meta --</option>
+            </select>
+          </div>
+          <div>
+            <label>Pilih Meta Ad Account (Ads Manager)</label>
+            <select id="targetAdAccountId">
+              <option value="">-- Memuat Ad Account --</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Mode Penayangan Meta Ads Manager</label>
+        <select id="metaAdStatus">
+          <option value="PAUSED">PAUSED — Buat Draft Aman di Ads Manager (Bisa Review Sebelum Burn Budget)</option>
+          <option value="ACTIVE">ACTIVE — Langsung Tayang Live di Meta Ads Manager</option>
+        </select>
+
         <label>Channel Distribusi Otomatis</label>
         <div class="channels">
           <label class="chip"><input type="checkbox" class="ch" value="meta_paid_ads" checked /> Meta Paid Ads (FB/IG)</label>
@@ -293,6 +314,9 @@ export function renderAdsStudioHtml(config, studioToken = "") {
             base64Data: selectedFileBase64,
             brandDomain: document.getElementById('brandDomain').value,
             campaignName: document.getElementById('campaignName').value,
+            metaPageId: document.getElementById('targetPageId')?.value || '',
+            metaAdAccountId: document.getElementById('targetAdAccountId')?.value || '',
+            metaAdStatus: document.getElementById('metaAdStatus')?.value || 'PAUSED',
             channels,
             dailyBudgetIdr: Number(document.getElementById('dailyBudget').value || 0),
             cta: document.getElementById('ctaBtn').value,
@@ -353,14 +377,34 @@ export function renderAdsStudioHtml(config, studioToken = "") {
         const m = await res.json();
         const el = document.getElementById('metaStatusLine');
         if (m.connected) {
+          document.getElementById('metaConfigForm').style.display = 'none';
           const idName = m.checks?.identity?.name || m.checks?.identity?.id || 'Verified';
-          const pageInfo = m.pageId ? (' • Page: ' + m.pageId) : '';
-          const acctInfo = m.adAccountId ? (' • Ads: ' + m.adAccountId) : '';
+          const pageInfo = m.pageId ? (' • Page: ' + (m.checks?.page?.name || m.pageId) + ' (' + m.pageId + ')') : '';
+          const acctInfo = m.adAccountId ? (' • Ads: ' + (m.checks?.adAccount?.name || m.adAccountId) + ' (' + m.adAccountId + ')') : '';
           el.innerHTML = '<span style="color:#10b981;font-weight:700">TERHUBUNG LIVE (200 OK)</span> — Akun: ' + idName + pageInfo + acctInfo;
         } else {
           document.getElementById('metaConfigForm').style.display = 'block';
           el.innerHTML = '<span style="color:#f59e0b;font-weight:700">BELUM TERHUBUNG KE AKUN META ANDA</span> — Isi form di bawah ini atau buka <a href="/connect-meta">/connect-meta</a> untuk deteksi otomatis Page &amp; Ad Account.';
         }
+
+        const pSel = document.getElementById('targetPageId');
+        if (pSel) {
+          const pages = m.availablePages || [];
+          pSel.innerHTML = pages.length
+            ? pages.map(p => '<option value="' + p.id + '"' + (p.id === m.pageId ? ' selected' : '') + '>' + p.name + ' (' + p.id + ')' + (p.igUsername ? ' • IG @' + p.igUsername : '') + '</option>').join('')
+            : (m.pageId ? '<option value="' + m.pageId + '" selected>' + (m.checks?.page?.name || m.pageId) + ' (' + m.pageId + ')</option>' : '<option value="">Belum ada Page Meta terhubung</option>');
+        }
+
+        const aSel = document.getElementById('targetAdAccountId');
+        if (aSel) {
+          const accts = m.availableAdAccounts || [];
+          aSel.innerHTML = accts.length
+            ? accts.map(a => '<option value="' + a.id + '"' + (a.id === m.adAccountId ? ' selected' : '') + '>' + a.name + ' (' + a.id + ' • ' + (a.currency || 'IDR') + (Number(a.accountStatus) === 1 ? ' • AKTIF' : ' • status ' + a.accountStatus) + ')</option>').join('')
+            : (m.adAccountId ? '<option value="' + m.adAccountId + '" selected>' + (m.checks?.adAccount?.name || m.adAccountId) + ' (' + m.adAccountId + ')</option>' : '<option value="">Belum ada Ad Account Meta</option>');
+        }
+
+        if (m.pageId && !document.getElementById('metaPageId').value) document.getElementById('metaPageId').value = m.pageId;
+        if (m.adAccountId && !document.getElementById('metaAdAccountId').value) document.getElementById('metaAdAccountId').value = m.adAccountId;
       } catch (e) {
         document.getElementById('metaStatusLine').textContent = 'Gagal memuat status Meta: ' + e.message;
       }
