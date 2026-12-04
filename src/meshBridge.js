@@ -2,6 +2,11 @@ import net from "node:net";
 import { runLiveSeoCycle } from "./seoEngine.js";
 import { runPaidAdsOptimizationCycle } from "./adsEngine.js";
 import { runSocialCadenceSlot } from "./socialEngine.js";
+import {
+  scanAdPolicyCompliance,
+  calculateUnitEconomics,
+  fetchLiveMetaCampaigns,
+} from "./proAdsEngine.js";
 
 // 0. Zero-Dependency Native TCP Redis RESP Client (IPv4 + IPv6 Railway Private Mesh)
 export async function pingRedis(redisUrl = "") {
@@ -266,6 +271,30 @@ const MCP_TOOLS = [
       required: ["longUrl"],
     },
   },
+  {
+    name: "scan_ad_policy_and_economics",
+    description: "Run pre-flight Meta/TikTok Ad Policy compliance audit + Break-Even ROAS, Target CPA, and MER simulation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        headline: { type: "string" },
+        primaryText: { type: "string" },
+        aovIdr: { type: "number" },
+        cogsIdr: { type: "number" },
+        dailyBudgetIdr: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "fetch_live_meta_campaigns",
+    description: "Fetch real-time Meta Ads Manager v25.0 campaigns and lifetime insights (spend, clicks, CTR, ROAS).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        adAccountId: { type: "string" },
+      },
+    },
+  },
 ];
 
 export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
@@ -278,7 +307,7 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "5.4.0" },
+        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "6.0.0" },
       },
     };
   }
@@ -303,6 +332,13 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       data = await runSocialCadenceSlot(config, store, args);
     } else if (toolName === "create_shortlink_and_qr") {
       data = await createShlinkShortUrl(config, args.longUrl, args.tags || []);
+    } else if (toolName === "scan_ad_policy_and_economics") {
+      data = {
+        policy: scanAdPolicyCompliance(args),
+        economics: calculateUnitEconomics(args),
+      };
+    } else if (toolName === "fetch_live_meta_campaigns") {
+      data = await fetchLiveMetaCampaigns(config, args.adAccountId || "");
     } else {
       return { jsonrpc, id, error: { code: -32601, message: `Unknown tool: ${toolName}` } };
     }

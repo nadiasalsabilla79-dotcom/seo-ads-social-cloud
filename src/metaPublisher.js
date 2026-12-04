@@ -481,20 +481,68 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
     }
   }
 
-  // 2. Meta Paid Ads Manager v25.0 (Campaign -> AdSet -> AdCreative -> Ad, uses metaAccessToken)
+  // 2. Meta Paid Ads Manager v25.0 (ODAX Objective + CBO/ABO + Bid Strategy + Pro Targeting + adimages + Dynamic Creative DCO)
   if (channels.includes("meta_paid_ads") && adAccountId && pageId) {
     const adStatus = adPayload.metaAdStatus === "ACTIVE" ? "ACTIVE" : "PAUSED";
+    const allowedObjectives = [
+      "OUTCOME_TRAFFIC",
+      "OUTCOME_SALES",
+      "OUTCOME_LEADS",
+      "OUTCOME_ENGAGEMENT",
+      "OUTCOME_AWARENESS",
+    ];
+    const objective = allowedObjectives.includes(adPayload.objective)
+      ? adPayload.objective
+      : "OUTCOME_TRAFFIC";
+    const budgetMode = adPayload.budgetMode === "CBO" ? "CBO" : "ABO";
+    const allowedBids = ["LOWEST_COST_WITHOUT_CAP", "COST_CAP", "BID_CAP", "LOWEST_COST_WITH_MIN_ROAS"];
+    const bidStrategy = allowedBids.includes(adPayload.bidStrategy)
+      ? adPayload.bidStrategy
+      : "LOWEST_COST_WITHOUT_CAP";
+    const dailyBudget = Math.max(20000, Number(adPayload.dailyBudgetIdr || 150000));
+    const pixelId = String(adPayload.pixelId || metaCfg.metaPixelId || "").trim();
+
     try {
+      // Optional native image upload to /adimages for hash-based creative & DCO support
+      let imageHash = null;
+      if (!isVideo && adPayload.cleanBase64) {
+        try {
+          const cleanB64 = String(adPayload.cleanBase64).replace(/^data:[^;]+;base64,/, "");
+          const imgRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/adimages`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              bytes: cleanB64,
+              name: adPayload.fileName || "cloud-creative.png",
+              access_token: adsToken,
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const imgBody = await imgRes.json().catch(() => ({}));
+          if (imgRes.ok && imgBody.images) {
+            imageHash = Object.values(imgBody.images)[0]?.hash || null;
+          }
+        } catch {
+          imageHash = null;
+        }
+      }
+
+      const campaignPayload = {
+        name: adPayload.campaignName,
+        objective,
+        status: adStatus,
+        special_ad_categories: [],
+        access_token: adsToken,
+      };
+      if (budgetMode === "CBO") {
+        campaignPayload.daily_budget = dailyBudget;
+        campaignPayload.bid_strategy = bidStrategy;
+      }
+
       const campRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/campaigns`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: adPayload.campaignName,
-          objective: "OUTCOME_TRAFFIC",
-          status: adStatus,
-          special_ad_categories: [],
-          access_token: adsToken,
-        }),
+        body: JSON.stringify(campaignPayload),
         signal: AbortSignal.timeout(15000),
       });
       const campBody = await campRes.json().catch(() => ({}));
@@ -503,52 +551,149 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
         results.metaAdsManager = {
           ok: false,
           adAccountId,
+          objective,
+          budgetMode,
           step: "create_campaign",
           status: campRes.status,
           error: campBody.error?.message || "Campaign creation failed",
         };
       } else {
-        const dailyBudget = Math.max(20000, Number(adPayload.dailyBudgetIdr || 150000));
+        let optimizationGoal = "LINK_CLICKS";
+        let promotedObject;
+        if (["OUTCOME_SALES", "OUTCOME_LEADS"].includes(objective) && pixelId) {
+          optimizationGoal = "OFFSITE_CONVERSIONS";
+          promotedObject = {
+            pixel_id: pixelId,
+            custom_event_type:
+              adPayload.conversionEvent || (objective === "OUTCOME_SALES" ? "PURCHASE" : "LEAD"),
+          };
+        } else if (objective === "OUTCOME_AWARENESS") {
+          optimizationGoal = "REACH";
+        } else if (objective === "OUTCOME_ENGAGEMENT") {
+          optimizationGoal = "POST_ENGAGEMENT";
+          promotedObject = { page_id: pageId };
+        }
+
+        const targeting = {
+          geo_locations:
+            Array.isArray(adPayload.cities) && adPayload.cities.length > 0
+              ? {
+                  cities: adPayload.cities.map((c) => ({
+                    key: String(c.key || c),
+                    radius: 25,
+                    distance_unit: "kilometer",
+                  })),
+                }
+              : { countries: ["ID"] },
+          age_min: Math.max(18, Math.min(65, Number(adPayload.ageMin || 18))),
+          age_max: Math.max(18, Math.min(65, Number(adPayload.ageMax || 55))),
+          targeting_automation: {
+            advantage_audience: adPayload.advantageAudience === false ? 0 : 1,
+          },
+        };
+        if (targeting.age_min > targeting.age_max) {
+          targeting.age_max = targeting.age_min;
+        }
+        if (adPayload.gender === "male") targeting.genders = [1];
+        else if (adPayload.gender === "female") targeting.genders = [2];
+
+        if (Array.isArray(adPayload.interests) && adPayload.interests.length > 0) {
+          targeting.flexible_spec = [
+            {
+              interests: adPayload.interests.map((i) => ({
+                id: String(i.id),
+                name: i.name || String(i.id),
+              })),
+            },
+          ];
+        }
+        if (Array.isArray(adPayload.includeAudienceIds) && adPayload.includeAudienceIds.length > 0) {
+          targeting.custom_audiences = adPayload.includeAudienceIds.map((id) => ({ id: String(id) }));
+        }
+        if (Array.isArray(adPayload.excludeAudienceIds) && adPayload.excludeAudienceIds.length > 0) {
+          targeting.exclusions = {
+            custom_audiences: adPayload.excludeAudienceIds.map((id) => ({ id: String(id) })),
+          };
+        }
+
+        const titleVariants = (Array.isArray(adPayload.headlineVariants) ? adPayload.headlineVariants : [])
+          .map((t) => String(t || "").trim())
+          .filter(Boolean);
+        const bodyVariants = (Array.isArray(adPayload.primaryTextVariants) ? adPayload.primaryTextVariants : [])
+          .map((t) => String(t || "").trim())
+          .filter(Boolean);
+        const useDco = Boolean(adPayload.dcoEnabled) && (titleVariants.length > 1 || bodyVariants.length > 1);
+
+        const adsetPayload = {
+          name: `${adPayload.campaignName} - ${useDco ? "DCO Advantage+" : "Pro Targeting"}`,
+          campaign_id: campBody.id,
+          billing_event: "IMPRESSIONS",
+          optimization_goal: optimizationGoal,
+          targeting,
+          status: adStatus,
+          access_token: adsToken,
+        };
+        if (budgetMode === "ABO") {
+          adsetPayload.daily_budget = dailyBudget;
+          adsetPayload.bid_strategy = bidStrategy;
+        }
+        if (promotedObject) adsetPayload.promoted_object = promotedObject;
+        if (useDco) adsetPayload.is_dynamic_creative = true;
+        if (["COST_CAP", "BID_CAP"].includes(bidStrategy)) {
+          adsetPayload.bid_amount = Math.max(500, Number(adPayload.bidAmountIdr || 25000));
+        } else if (bidStrategy === "LOWEST_COST_WITH_MIN_ROAS") {
+          adsetPayload.roas_average_floor = Math.round(Math.max(0.5, Number(adPayload.minRoasFloor || 2)) * 10000);
+        }
+
         const adsetRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/adsets`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: `${adPayload.campaignName} - ID Advantage+`,
-            campaign_id: campBody.id,
-            daily_budget: dailyBudget,
-            billing_event: "IMPRESSIONS",
-            optimization_goal: "LINK_CLICKS",
-            bid_strategy: "LOWEST_COST_WITHOUT_CAP",
-            targeting: { geo_locations: { countries: ["ID"] } },
-            status: adStatus,
-            access_token: adsToken,
-          }),
+          body: JSON.stringify(adsetPayload),
           signal: AbortSignal.timeout(15000),
         });
         const adsetBody = await adsetRes.json().catch(() => ({}));
 
-        const creativeSpec = {
-          page_id: pageId,
-          link_data: {
-            link: adPayload.shortUrl || adPayload.destinationUrl,
-            message: adPayload.cleanPrimaryText,
-            name: adPayload.headline,
-            ...(isVideo ? {} : { picture: adPayload.mediaUrl }),
-            call_to_action: {
-              type: adPayload.cta || "LEARN_MORE",
-              value: { link: adPayload.shortUrl || adPayload.destinationUrl },
+        const targetUrl = adPayload.shortUrl || adPayload.destinationUrl;
+        let creativePayload;
+        if (useDco && !isVideo) {
+          creativePayload = {
+            name: `${adPayload.campaignName} DCO Creative`,
+            object_story_spec: { page_id: pageId },
+            asset_feed_spec: {
+              images: imageHash ? [{ hash: imageHash }] : [{ url: adPayload.mediaUrl }],
+              bodies: (bodyVariants.length ? bodyVariants : [adPayload.cleanPrimaryText]).slice(0, 5).map((text) => ({ text })),
+              titles: (titleVariants.length ? titleVariants : [adPayload.headline]).slice(0, 5).map((text) => ({ text })),
+              descriptions: [{ text: adPayload.description || adPayload.headline || "Pelajari selengkapnya" }],
+              call_to_action_types: [adPayload.cta || "LEARN_MORE"],
+              link_urls: [{ website_url: targetUrl }],
+              ad_formats: ["AUTOMATIC_FORMAT"],
             },
-          },
-        };
+            access_token: adsToken,
+          };
+        } else {
+          creativePayload = {
+            name: `${adPayload.campaignName} Creative`,
+            object_story_spec: {
+              page_id: pageId,
+              link_data: {
+                link: targetUrl,
+                message: adPayload.cleanPrimaryText,
+                name: adPayload.headline,
+                ...(imageHash ? { image_hash: imageHash } : !isVideo ? { picture: adPayload.mediaUrl } : {}),
+                call_to_action: {
+                  type: adPayload.cta || "LEARN_MORE",
+                  value: { link: targetUrl },
+                },
+              },
+            },
+            access_token: adsToken,
+          };
+        }
 
         const crRes = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(adAccountId)}/adcreatives`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: `${adPayload.campaignName} Creative`,
-            object_story_spec: creativeSpec,
-            access_token: adsToken,
-          }),
+          body: JSON.stringify(creativePayload),
           signal: AbortSignal.timeout(15000),
         });
         const crBody = await crRes.json().catch(() => ({}));
@@ -576,6 +721,12 @@ export async function publishAdToMetaApis(metaCfg, adPayload) {
           ok: Boolean(campBody.id && adsetBody.id && crBody.id && adResOk),
           adAccountId,
           pageId,
+          objective,
+          budgetMode,
+          bidStrategy,
+          optimizationGoal,
+          dcoEnabled: useDco,
+          imageHash,
           launchMode: adStatus,
           campaignId: campBody.id,
           adsetId: adsetBody.id || null,

@@ -64,7 +64,7 @@ export function renderDashboardHtml(config) {
   <div class="wrap">
     <header>
       <div>
-        <span class="badge">v5.0 ENTERPRISE • 15-SERVICE RAILWAY CLOUD MESH • ALL 200 VERIFIED</span>
+        <span class="badge">v6.0 ENTERPRISE • 15-SERVICE RAILWAY CLOUD MESH • ALL 200 VERIFIED</span>
         <h1>SEO, Social Media &amp; Paid Ads Command Center</h1>
         <p class="sub">Active Portfolio: ${config.brands.map((b) => b.domain).join(" • ")} (${config.cronTimezone})</p>
       </div>

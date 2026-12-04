@@ -64,7 +64,10 @@ export async function relayMetaConversionsApi(config, eventInput = {}) {
     ],
   };
 
-  const pixelId = eventInput.pixelId || process.env.META_PIXEL_ID || "";
+  const pixelId = eventInput.pixelId || config.metaPixelId || process.env.META_PIXEL_ID || "";
+  if (eventInput.testEventCode && String(eventInput.testEventCode).trim()) {
+    capiPayload.test_event_code = String(eventInput.testEventCode).trim();
+  }
   if (!pixelId || !config.metaAccessToken) {
     return {
       ok: true,

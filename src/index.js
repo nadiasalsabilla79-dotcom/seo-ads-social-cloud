@@ -30,6 +30,17 @@ import {
   discoverMetaAssetsFromToken,
   syncMetaTokenToN8n,
 } from "./metaPublisher.js";
+import {
+  scanAdPolicyCompliance,
+  calculateUnitEconomics,
+  generateMultiChannelAdPack,
+  searchMetaTargeting,
+  fetchLiveMetaCampaigns,
+  mutateLiveMetaObject,
+  listMetaCustomAudiences,
+  createMetaProAudience,
+  spyCompetitorAds,
+} from "./proAdsEngine.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
 import { renderAdsStudioHtml } from "./adsStudioHtml.js";
@@ -147,7 +158,7 @@ export async function createApp(customEnv = process.env) {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "5.4.0",
+      version: "6.0.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       authProtected: Boolean(config.autopilotApiToken),
@@ -183,10 +194,10 @@ export async function createApp(customEnv = process.env) {
 
   app.get("/llms.txt", (_req, res) => {
     res.type("text/plain").send(
-      `# Cloud SEO, Social Media & Paid Ads Autopilot (v5.4.0)\n` +
+      `# Cloud SEO, Social Media & Paid Ads Autopilot (v6.0.0)\n` +
         `> 100% Railway Cloud 15-service mesh managing muse.deepocean.studio and daftarmitra.co.\n\n` +
         `- Health: ${config.selfPublicUrl}/healthz\n` +
-        `- Visual Ad Upload Studio: ${config.selfPublicUrl}/ads-studio\n` +
+        `- Enterprise Pro Ads Studio: ${config.selfPublicUrl}/ads-studio\n` +
         `- Meta API Connection Wizard: ${config.selfPublicUrl}/connect-meta\n` +
         `- MCP Endpoint: ${config.selfPublicUrl}/mcp\n` +
         `- Brands: ${config.brands.map((b) => b.url).join(", ")}\n` +
@@ -249,7 +260,7 @@ export async function createApp(customEnv = process.env) {
   app.get("/api/cheat-matrix", (_req, res) => {
     res.json({
       ok: true,
-      version: "4.0.0",
+      version: "6.0.0",
       socialMetaCheats: [
         "0.8s Dwell-Time 3D Centerpiece across 6 Adaptive Visual Archetypes",
         "3x Swipe Cliffhanger Conduit ([GESER CARA PAKAI ->]) on 2-Slide attached_media[]",
@@ -333,7 +344,7 @@ export async function createApp(customEnv = process.env) {
 
     res.json({
       ok: true,
-      version: "5.4.0",
+      version: "6.0.0",
       adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
       connectMetaUrl: `${config.selfPublicUrl}/connect-meta`,
       metaApiConfigured: Boolean(config.metaAccessToken || config.metaPageAccessToken),
@@ -610,6 +621,23 @@ export async function createApp(customEnv = process.env) {
         metaPageId = "",
         metaAdAccountId = "",
         metaAdStatus = "PAUSED",
+        objective = "OUTCOME_TRAFFIC",
+        conversionEvent = "PURCHASE",
+        budgetMode = "ABO",
+        bidStrategy = "LOWEST_COST_WITHOUT_CAP",
+        bidAmountIdr = 25000,
+        minRoasFloor = 2.5,
+        ageMin = 18,
+        ageMax = 55,
+        gender = "all",
+        advantageAudience = true,
+        interests = [],
+        cities = [],
+        includeAudienceIds = [],
+        excludeAudienceIds = [],
+        dcoEnabled = false,
+        headlineVariants = [],
+        primaryTextVariants = [],
         channels = ["meta_paid_ads", "fb_ig_organic"],
         dailyBudgetIdr = 150000,
         cta = "SHOP_NOW",
@@ -653,9 +681,28 @@ export async function createApp(customEnv = process.env) {
       const launchPayload = {
         brandDomain,
         campaignName,
+        fileName,
+        cleanBase64: base64Data,
         metaPageId: String(metaPageId || config.metaPageId || "").trim(),
         metaAdAccountId: String(metaAdAccountId || config.metaAdAccountId || "").trim(),
         metaAdStatus: metaAdStatus === "ACTIVE" ? "ACTIVE" : "PAUSED",
+        objective,
+        conversionEvent,
+        budgetMode,
+        bidStrategy,
+        bidAmountIdr: Number(bidAmountIdr || 25000),
+        minRoasFloor: Number(minRoasFloor || 2.5),
+        ageMin: Number(ageMin || 18),
+        ageMax: Number(ageMax || 55),
+        gender,
+        advantageAudience: advantageAudience !== false,
+        interests: Array.isArray(interests) ? interests : [],
+        cities: Array.isArray(cities) ? cities : [],
+        includeAudienceIds: Array.isArray(includeAudienceIds) ? includeAudienceIds : [],
+        excludeAudienceIds: Array.isArray(excludeAudienceIds) ? excludeAudienceIds : [],
+        dcoEnabled: Boolean(dcoEnabled),
+        headlineVariants: Array.isArray(headlineVariants) ? headlineVariants : [],
+        primaryTextVariants: Array.isArray(primaryTextVariants) ? primaryTextVariants : [],
         channels: Array.isArray(channels) ? channels : [String(channels)],
         dailyBudgetIdr: Number(dailyBudgetIdr || 0),
         cta,
@@ -774,9 +821,132 @@ export async function createApp(customEnv = process.env) {
     }
   });
 
+  app.get("/api/ads/pro/targeting-search", async (req, res) => {
+    try {
+      const out = await searchMetaTargeting(config, {
+        type: String(req.query.type || "interest"),
+        q: String(req.query.q || ""),
+        countryCode: String(req.query.countryCode || "ID"),
+        limit: Number(req.query.limit || 12),
+      });
+      res.status(out.ok ? 200 : 400).json(out);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message, items: [] });
+    }
+  });
+
+  app.get("/api/ads/pro/live-campaigns", async (req, res) => {
+    try {
+      const out = await fetchLiveMetaCampaigns(config, String(req.query.adAccountId || ""));
+      res.status(out.ok ? 200 : 400).json(out);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message, campaigns: [] });
+    }
+  });
+
+  app.post("/api/ads/pro/campaign-action", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const out = await mutateLiveMetaObject(config, req.body || {});
+      res.status(out.ok ? 200 : 400).json(out);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get("/api/ads/pro/audiences", async (req, res) => {
+    try {
+      const out = await listMetaCustomAudiences(config, String(req.query.adAccountId || ""));
+      res.status(out.ok ? 200 : 400).json(out);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message, audiences: [] });
+    }
+  });
+
+  app.post("/api/ads/pro/audiences/create", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const out = await createMetaProAudience(config, req.body || {});
+      res.status(out.ok ? 200 : 400).json(out);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post("/api/ads/pro/policy-scan", rateLimitMutations, requireTokenIfConfigured, (req, res) => {
+    try {
+      res.json(scanAdPolicyCompliance(req.body || {}));
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post("/api/ads/pro/unit-economics", rateLimitMutations, requireTokenIfConfigured, (req, res) => {
+    try {
+      res.json(calculateUnitEconomics(req.body || {}));
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get("/api/ads/pro/rules", async (_req, res) => {
+    try {
+      const saved = (await store.getRuntimeSetting("pro_ads_rules")) || {
+        minRoas: 1.2,
+        scaleRoas: 2.8,
+        maxZeroConvSpend: 15,
+        maxFatigueFrequency: 3.2,
+        minCtrPct: 0.9,
+        minThumbstopPct: 28,
+        minHoldRatePct: 14,
+      };
+      res.json({ ok: true, rules: saved });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post("/api/ads/pro/rules", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const b = req.body || {};
+      const rules = {
+        minRoas: Number(b.minRoas ?? 1.2),
+        scaleRoas: Number(b.scaleRoas ?? 2.8),
+        maxZeroConvSpend: Number(b.maxZeroConvSpend ?? 15),
+        maxFatigueFrequency: Number(b.maxFatigueFrequency ?? 3.2),
+        minCtrPct: Number(b.minCtrPct ?? 0.9),
+        minThumbstopPct: Number(b.minThumbstopPct ?? 28),
+        minHoldRatePct: Number(b.minHoldRatePct ?? 14),
+      };
+      await store.saveRuntimeSetting("pro_ads_rules", rules);
+      res.json({ ok: true, savedToCloudPostgres: true, rules });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post("/api/ads/pro/competitor-spy", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      res.json(await spyCompetitorAds(config, req.body || {}));
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post("/api/ads/pro/multichannel-pack", rateLimitMutations, requireTokenIfConfigured, (req, res) => {
+    try {
+      res.json(generateMultiChannelAdPack(req.body || {}));
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   app.post("/api/ads/optimize", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
     try {
-      const result = await runPaidAdsOptimizationCycle(config, store, req.body || {});
+      const savedRules = (await store.getRuntimeSetting("pro_ads_rules")) || {};
+      const mergedInput = {
+        ...(req.body || {}),
+        rules: { ...savedRules, ...(req.body?.rules || {}) },
+      };
+      const result = await runPaidAdsOptimizationCycle(config, store, mergedInput);
       res.json(result);
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
@@ -831,7 +1001,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}`) {
   createApp().then(({ app, config }) => {
     app.listen(config.port, "0.0.0.0", () => {
       console.log(
-        `[seo-ads-social-cloud v5.4.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
+        `[seo-ads-social-cloud v6.0.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
       );
     });
   });

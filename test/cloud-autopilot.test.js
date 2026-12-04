@@ -11,6 +11,11 @@ import {
   sanitizeAndAuditCaption,
   buildMediaCheatPrompts,
 } from "../src/cheatCodesEngine.js";
+import {
+  scanAdPolicyCompliance,
+  calculateUnitEconomics,
+  generateMultiChannelAdPack,
+} from "../src/proAdsEngine.js";
 import { listBundledWorkflows } from "../src/n8nBootstrap.js";
 import { createApp } from "../src/index.js";
 
@@ -129,7 +134,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "5.4.0");
+    assert.equal(hBody.version, "6.0.0");
     assert.equal(hBody.authProtected, true);
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
@@ -148,6 +153,15 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     assert.ok(studioHtml.includes("targetPageId"));
     assert.ok(studioHtml.includes("targetAdAccountId"));
     assert.ok(studioHtml.includes("metaAdStatus"));
+    assert.ok(studioHtml.includes("odaxObjective"));
+    assert.ok(studioHtml.includes("dcoEnabled"));
+    assert.ok(studioHtml.includes("liveCampaignsTable"));
+
+    // Parse inline script in /ads-studio to verify zero client JS syntax errors
+    const scriptMatch = studioHtml.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(scriptMatch && scriptMatch[1], "/ads-studio must contain inline <script>");
+    new Function(scriptMatch[1]);
+
     assert.equal(connectMetaRes.status, 200);
     const connectMetaHtml = await connectMetaRes.text();
     assert.ok(connectMetaHtml.includes("Hubungkan API Meta"));
@@ -168,7 +182,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(unauth.status, 401);
 
-    // Verify Streamable HTTP MCP Server initialize & tools/list
+    // Verify Streamable HTTP MCP Server initialize & tools/list (6 tools in v6.0.0)
     const mcpInit = await fetch(`${base}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer sec_test_token_99" },
@@ -176,7 +190,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(mcpInit.status, 200);
     const mcpInitBody = await mcpInit.json();
-    assert.equal(mcpInitBody.result.serverInfo.version, "5.4.0");
+    assert.equal(mcpInitBody.result.serverInfo.version, "6.0.0");
 
     const mcpTools = await fetch(`${base}/mcp`, {
       method: "POST",
@@ -184,7 +198,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
     });
     const mcpToolsBody = await mcpTools.json();
-    assert.equal(mcpToolsBody.result.tools.length, 4);
+    assert.equal(mcpToolsBody.result.tools.length, 6);
 
     const [robRes, llmsRes, smRes, homeRes] = await Promise.all([
       fetch(`${base}/robots.txt`),
@@ -205,19 +219,95 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(selfSeo.seoScore, 100, `Self SEO score must be 100, got ${selfSeo.seoScore}: ${selfSeo.issues.join("; ")}`);
 
+    // Verify Pro Ads endpoints over HTTP (policy-scan, unit-economics, multichannel-pack, rules)
+    const authHeaders = { "Content-Type": "application/json", Authorization: "Bearer sec_test_token_99" };
+    const [polRes, econRes, packRes, rulesPostRes] = await Promise.all([
+      fetch(`${base}/api/ads/pro/policy-scan`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          headline: "AKUN AI GRATIS SEKARANG!!!",
+          primaryText: "Apakah kamu bangkrut? Jaminan 100% untung cek https://muse.deepocean.studio!!!",
+        }),
+      }),
+      fetch(`${base}/api/ads/pro/unit-economics`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ aovIdr: 150000, cogsIdr: 45000, dailyBudgetIdr: 300000 }),
+      }),
+      fetch(`${base}/api/ads/pro/multichannel-pack`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ brandDomain: "daftarmitra.co" }),
+      }),
+      fetch(`${base}/api/ads/pro/rules`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ minRoas: 1.5, scaleRoas: 3.1, maxZeroConvSpend: 20 }),
+      }),
+    ]);
+    assert.equal(polRes.status, 200);
+    const polBody = await polRes.json();
+    assert.equal(polBody.compliant, false);
+    assert.equal(polBody.riskLevel, "HIGH");
+    assert.equal(econRes.status, 200);
+    const econBody = await econRes.json();
+    assert.ok(econBody.unitEconomics.breakEvenRoas > 1.2);
+    assert.equal(packRes.status, 200);
+    const packBody = await packRes.json();
+    assert.equal(packBody.googlePmaxAssetGroup.shortHeadlines.length, 15);
+    assert.equal(rulesPostRes.status, 200);
+    const rulesGetRes = await fetch(`${base}/api/ads/pro/rules`);
+    const rulesGetBody = await rulesGetRes.json();
+    assert.equal(rulesGetBody.rules.scaleRoas, 3.1);
+
     const capiRes = await fetch(`${base}/api/conversions/capi`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer sec_test_token_99" },
-      body: JSON.stringify({ eventName: "Purchase", orderId: "ORD-991", email: "Buyer@Example.com", value: 450000 }),
+      headers: authHeaders,
+      body: JSON.stringify({
+        eventName: "Purchase",
+        orderId: "ORD-991",
+        email: "Buyer@Example.com",
+        value: 450000,
+        testEventCode: "TEST991",
+      }),
     });
     assert.equal(capiRes.status, 200);
     const capiBody = await capiRes.json();
     assert.equal(capiBody.ok, true);
     assert.ok(capiBody.eventId.length === 32);
     assert.ok(capiBody.emqFieldsHashed.includes("em"));
+    assert.equal(capiBody.capiPayload.test_event_code, "TEST991");
   } finally {
     scheduler.stop();
     await store.close();
     server.close();
   }
+});
+
+test("proAdsEngine validates policy compliance, unit economics, and multi-channel PMax/DCO/TikTok packs", () => {
+  const safe = scanAdPolicyCompliance({
+    headline: "Akun AI Aktif 15 Detik",
+    primaryText: "Akses ChatGPT dan Canva praktis untuk tim kreatif dengan QRIS lokal.",
+  });
+  assert.equal(safe.compliant, true);
+  assert.equal(safe.score, 100);
+
+  const risky = scanAdPolicyCompliance({
+    headline: "HEADLINE PANJANG SEKALI LEBIH DARI EMPAT PULUH KARAKTER YA!!!",
+    primaryText: "Apakah anda miskin dan utang menumpuk? Pasti untung cek https://spam.example.com",
+  });
+  assert.equal(risky.compliant, false);
+  assert.ok(risky.safeRewrite.headline.length <= 40);
+  assert.equal(/https?:\/\//.test(risky.safeRewrite.primaryText), false);
+
+  const ec = calculateUnitEconomics({ aovIdr: 200000, cogsIdr: 50000, gatewayFeePct: 0, dailyBudgetIdr: 400000 });
+  assert.equal(ec.unitEconomics.grossProfitPerOrderIdr, 150000);
+  assert.equal(ec.unitEconomics.breakEvenRoas, 1.33);
+
+  const pack = generateMultiChannelAdPack({ brandDomain: "muse.deepocean.studio" });
+  assert.equal(pack.metaDcoVariants.primaryTexts.length, 5);
+  assert.equal(pack.googlePmaxAssetGroup.shortHeadlines.length, 15);
+  assert.ok(pack.googlePmaxAssetGroup.shortHeadlines.every((h) => h.length <= 30));
+  assert.equal(pack.tiktokSparkPack.ugcScripts.length, 3);
 });
