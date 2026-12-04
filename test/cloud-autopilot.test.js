@@ -129,10 +129,24 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     const hRes = await fetch(`${base}/healthz`);
     assert.equal(hRes.status, 200);
     const hBody = await hRes.json();
-    assert.equal(hBody.version, "5.0.0");
+    assert.equal(hBody.version, "5.1.0");
     assert.equal(hBody.authProtected, true);
     assert.equal(hBody.scheduledJobs, 7);
     assert.deepEqual(hBody.brandsConfigured, ["muse.deepocean.studio", "daftarmitra.co"]);
+
+    // Verify Visual Ad Upload Studio (/ads-studio), QR SVG endpoint (/api/qr), and campaigns feed
+    const [studioRes, qrRes, campRes] = await Promise.all([
+      fetch(`${base}/ads-studio`),
+      fetch(`${base}/api/qr?url=${encodeURIComponent("https://muse.deepocean.studio")}`),
+      fetch(`${base}/api/ads/campaigns`),
+    ]);
+    assert.equal(studioRes.status, 200);
+    const studioHtml = await studioRes.text();
+    assert.ok(studioHtml.includes("Upload Materi Iklan"));
+    assert.equal(qrRes.status, 200);
+    assert.ok((qrRes.headers.get("content-type") || "").includes("image/svg+xml"));
+    assert.ok((await qrRes.text()).includes("<svg"));
+    assert.equal(campRes.status, 200);
 
     // Verify unauthorized POST is blocked with 401
     const unauth = await fetch(`${base}/api/conversions/capi`, {
@@ -150,7 +164,7 @@ test("HTTP control plane v4.0.0, MCP server, Serper bridge, Auth guard, and self
     });
     assert.equal(mcpInit.status, 200);
     const mcpInitBody = await mcpInit.json();
-    assert.equal(mcpInitBody.result.serverInfo.version, "5.0.0");
+    assert.equal(mcpInitBody.result.serverInfo.version, "5.1.0");
 
     const mcpTools = await fetch(`${base}/mcp`, {
       method: "POST",

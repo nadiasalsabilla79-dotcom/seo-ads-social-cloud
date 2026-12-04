@@ -98,7 +98,7 @@ export async function createShlinkShortUrl(config, longUrl, tags = []) {
         shortened: true,
         shortUrl,
         shortCode: body.shortCode || null,
-        qrCodeUrl: `${shortUrl}/qr-code?size=400`,
+        qrCodeUrl: `${config.selfPublicUrl}/api/qr?url=${encodeURIComponent(shortUrl)}`,
       };
     }
     return { shortened: false, shortUrl: longUrl, status: res.status };
@@ -278,7 +278,7 @@ export async function handleMcpJsonRpc(config, store, rpcBody = {}) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "5.0.0" },
+        serverInfo: { name: "seo-ads-social-cloud-mcp", version: "5.1.0" },
       },
     };
   }

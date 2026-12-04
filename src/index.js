@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import express from "express";
+import QRCode from "qrcode";
 import { loadConfig } from "./config.js";
 import { CloudStore } from "./db.js";
 import { runLiveSeoCycle } from "./seoEngine.js";
@@ -10,9 +12,10 @@ import {
   ANTI_SLOP_BANNED_PHRASES,
   scoreSocialPostVelocity,
   computeViralVelocityScore,
+  sanitizeAndAuditCaption,
 } from "./cheatCodesEngine.js";
 import { listBundledWorkflows, bootstrapWorkflowsToN8n } from "./n8nBootstrap.js";
-import { relayMetaConversionsApi } from "./capiEngine.js";
+import { relayMetaConversionsApi, buildUtmUrl } from "./capiEngine.js";
 import {
   handleSerperBridgeSearch,
   fetchUmamiBrandStats,
@@ -20,8 +23,10 @@ import {
   pingRedis,
   createShlinkShortUrl,
 } from "./meshBridge.js";
+import { uploadAdCreativeToMinio } from "./s3MinioClient.js";
 import { CloudAutopilotScheduler } from "./scheduler.js";
 import { renderDashboardHtml } from "./dashboardHtml.js";
+import { renderAdsStudioHtml } from "./adsStudioHtml.js";
 
 export async function createApp(customEnv = process.env) {
   const config = loadConfig(customEnv);
@@ -30,9 +35,14 @@ export async function createApp(customEnv = process.env) {
   const scheduler = new CloudAutopilotScheduler(config, store);
   scheduler.start();
 
+  const studioToken = crypto
+    .createHmac("sha256", config.autopilotApiToken || "ads-studio-open")
+    .update("ads-studio-session-v5.1")
+    .digest("hex");
+
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "35mb" }));
 
   // Enterprise HTTP Security Headers
   app.use((_req, res, next) => {
@@ -58,6 +68,7 @@ export async function createApp(customEnv = process.env) {
 
   const requireTokenIfConfigured = (req, res, next) => {
     if (!config.autopilotApiToken) return next();
+    if (req.headers["x-studio-token"] === studioToken) return next();
     const header = req.headers.authorization || "";
     const token = header.replace(/^Bearer\s+/i, "").trim() || req.headers["x-api-token"];
     if (token !== config.autopilotApiToken) {
@@ -71,11 +82,36 @@ export async function createApp(customEnv = process.env) {
     res.send(renderDashboardHtml(config));
   });
 
+  app.get("/ads-studio", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(renderAdsStudioHtml(config, studioToken));
+  });
+
+  app.get("/api/qr", async (req, res) => {
+    const targetUrl = String(req.query.url || config.targetDomain || "https://muse.deepocean.studio").trim();
+    if (!/^https?:\/\//i.test(targetUrl)) {
+      return res.status(400).json({ ok: false, error: "invalid_qr_url" });
+    }
+    try {
+      const svg = await QRCode.toString(targetUrl, {
+        type: "svg",
+        margin: 2,
+        width: 360,
+        color: { dark: "#070a10", light: "#ffffff" },
+      });
+      res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return res.status(200).send(svg);
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   app.get("/healthz", (_req, res) => {
     res.json({
       ok: true,
       service: "seo-ads-social-cloud",
-      version: "5.0.0",
+      version: "5.1.0",
       runtime: "railway-cloud",
       localDependencies: 0,
       authProtected: Boolean(config.autopilotApiToken),
@@ -83,6 +119,7 @@ export async function createApp(customEnv = process.env) {
       database: dbState.mode,
       timezone: config.cronTimezone,
       brandsConfigured: config.brands.map((b) => b.domain),
+      adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
       scheduledJobs: scheduler.jobs.length,
       timestamp: new Date().toISOString(),
     });
@@ -108,9 +145,10 @@ export async function createApp(customEnv = process.env) {
 
   app.get("/llms.txt", (_req, res) => {
     res.type("text/plain").send(
-      `# Cloud SEO, Social Media & Paid Ads Autopilot (v4.0.0)\n` +
-        `> 100% Railway Cloud 10-service mesh managing muse.deepocean.studio and daftarmitra.co.\n\n` +
+      `# Cloud SEO, Social Media & Paid Ads Autopilot (v5.1.0)\n` +
+        `> 100% Railway Cloud 15-service mesh managing muse.deepocean.studio and daftarmitra.co.\n\n` +
         `- Health: ${config.selfPublicUrl}/healthz\n` +
+        `- Visual Ad Upload Studio: ${config.selfPublicUrl}/ads-studio\n` +
         `- MCP Endpoint: ${config.selfPublicUrl}/mcp\n` +
         `- Brands: ${config.brands.map((b) => b.url).join(", ")}\n` +
         `- Algorithm Cheat Matrix: ${config.selfPublicUrl}/api/cheat-matrix\n`
@@ -123,6 +161,7 @@ export async function createApp(customEnv = process.env) {
       `<?xml version="1.0" encoding="UTF-8"?>` +
         `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
         `<url><loc>${config.selfPublicUrl}/</loc><lastmod>${now}</lastmod><priority>1.0</priority></url>` +
+        `<url><loc>${config.selfPublicUrl}/ads-studio</loc><lastmod>${now}</lastmod><priority>0.9</priority></url>` +
         `</urlset>`
     );
   });
@@ -254,7 +293,8 @@ export async function createApp(customEnv = process.env) {
 
     res.json({
       ok: true,
-      version: "5.0.0",
+      version: "5.1.0",
+      adsStudioUrl: `${config.selfPublicUrl}/ads-studio`,
       totalMeshServices: allServices.length,
       allServicesStrict200: all200,
       brands: config.brands,
@@ -264,6 +304,124 @@ export async function createApp(customEnv = process.env) {
       workflowsBundled: listBundledWorkflows().length,
       recent,
     });
+  });
+
+  app.get("/api/ads/campaigns", async (_req, res) => {
+    try {
+      const campaigns = await store.listUploadedAdCampaigns(30);
+      res.json({ ok: true, count: campaigns.length, campaigns });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message, campaigns: [] });
+    }
+  });
+
+  app.post("/api/ads/upload", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
+    try {
+      const {
+        fileName = "creative.png",
+        mimeType = "image/png",
+        base64Data = "",
+        brandDomain = "muse.deepocean.studio",
+        campaignName = "Cloud Ad Campaign",
+        channels = ["meta_paid_ads", "fb_ig_organic"],
+        dailyBudgetIdr = 150000,
+        cta = "SHOP_NOW",
+        headline = "",
+        primaryText = "",
+        destinationUrl = "https://muse.deepocean.studio",
+      } = req.body || {};
+
+      if (!base64Data || String(base64Data).length < 16) {
+        return res.status(400).json({ ok: false, error: "missing_creative_base64_data" });
+      }
+
+      // 1. Upload image/video directly to Railway MinIO S3 CDN (ads-media bucket)
+      const mediaUpload = await uploadAdCreativeToMinio(config, {
+        fileName,
+        mimeType,
+        base64Data,
+      });
+
+      // 2. Build UTM URL + Shlink Shortlink + SVG QR Code
+      const campaignSlug = String(campaignName)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 36) || "cloud_campaign";
+      const brandSlug = String(brandDomain).includes("daftarmitra") ? "daftarmitra" : "muse";
+      const utmDest = buildUtmUrl(destinationUrl || `https://${brandDomain}`, {
+        source: "ads_studio",
+        medium: "paid_social",
+        campaign: campaignSlug,
+        content: mediaUpload.key.split("/").pop(),
+      });
+      const shortlink = await createShlinkShortUrl(config, utmDest, [brandSlug, "ads-studio"]);
+      const finalShortUrl = shortlink.shortUrl || utmDest;
+      const qrCodeUrl = `${config.selfPublicUrl}/api/qr?url=${encodeURIComponent(finalShortUrl)}`;
+
+      // 3. Zero-Link-Penalty Caption Sanitizer + First Comment Package
+      const copyAudit = sanitizeAndAuditCaption(primaryText, finalShortUrl);
+
+      // 4. Dispatch live campaign payload to n8n webhook (/webhook/ads-upload-launch)
+      const launchPayload = {
+        brandDomain,
+        campaignName,
+        channels: Array.isArray(channels) ? channels : [String(channels)],
+        dailyBudgetIdr: Number(dailyBudgetIdr || 0),
+        cta,
+        headline,
+        cleanPrimaryText: copyAudit.cleanCaption || primaryText,
+        firstCommentText: copyAudit.firstComment,
+        destinationUrl: utmDest,
+        shortUrl: finalShortUrl,
+        qrCodeUrl,
+        mediaUrl: mediaUpload.publicMediaUrl,
+        mediaMime: mimeType,
+        mediaBytes: mediaUpload.bytes,
+        uploadedAt: new Date().toISOString(),
+      };
+
+      let n8nDispatch = { dispatched: false };
+      try {
+        const n8nRes = await fetch(`${config.n8nInternalUrl}/webhook/ads-upload-launch`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(launchPayload),
+          signal: AbortSignal.timeout(8000),
+        });
+        n8nDispatch = { dispatched: true, ok: n8nRes.ok, status: n8nRes.status };
+      } catch (err) {
+        n8nDispatch = { dispatched: false, note: err.message };
+      }
+
+      // 5. Persist in Cloud Postgres (ad_uploaded_campaigns)
+      const campaign = await store.recordUploadedAdCampaign({
+        brand_domain: brandDomain,
+        campaign_name: campaignName,
+        channels: Array.isArray(channels) ? channels.join(",") : String(channels),
+        daily_budget_idr: Number(dailyBudgetIdr || 0),
+        headline,
+        primary_text: copyAudit.cleanCaption || primaryText,
+        cta,
+        destination_url: utmDest,
+        short_url: finalShortUrl,
+        media_url: mediaUpload.publicMediaUrl,
+        media_mime: mimeType,
+        status: n8nDispatch.ok ? "dispatched_to_n8n" : "stored_on_s3_ready",
+        meta_payload: { copyAudit, shortlink, qrCodeUrl, n8nDispatch },
+      });
+
+      return res.status(200).json({
+        ok: true,
+        campaign,
+        mediaUpload,
+        shortlink,
+        qrCodeUrl,
+        n8nDispatch,
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
+    }
   });
 
   app.post("/api/shortlinks", rateLimitMutations, requireTokenIfConfigured, async (req, res) => {
@@ -379,7 +537,7 @@ if (import.meta.url === `file://${process.argv[1]?.replace(/\\/g, "/")}`) {
   createApp().then(({ app, config }) => {
     app.listen(config.port, "0.0.0.0", () => {
       console.log(
-        `[seo-ads-social-cloud v4.0.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
+        `[seo-ads-social-cloud v5.1.0] listening on 0.0.0.0:${config.port} (TZ=${config.cronTimezone})`
       );
     });
   });

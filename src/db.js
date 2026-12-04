@@ -13,6 +13,7 @@ export class CloudStore {
       social_schedule_log: [],
       viral_trends_radar: [],
       viral_content_log: [],
+      ad_uploaded_campaigns: [],
     };
   }
 
@@ -67,6 +68,23 @@ export class CloudStore {
           topic_key TEXT UNIQUE,
           winning_hook TEXT,
           archetype TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS ad_uploaded_campaigns (
+          id SERIAL PRIMARY KEY,
+          brand_domain TEXT NOT NULL,
+          campaign_name TEXT NOT NULL,
+          channels TEXT NOT NULL,
+          daily_budget_idr NUMERIC DEFAULT 0,
+          headline TEXT,
+          primary_text TEXT,
+          cta TEXT,
+          destination_url TEXT,
+          short_url TEXT,
+          media_url TEXT NOT NULL,
+          media_mime TEXT,
+          status TEXT DEFAULT 'queued_ready',
+          meta_payload JSONB,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
@@ -245,6 +263,52 @@ export class CloudStore {
       );
     }
     return entry;
+  }
+
+  async recordUploadedAdCampaign(ad) {
+    const row = {
+      id: this.memory.ad_uploaded_campaigns.length + 1,
+      ...ad,
+      created_at: new Date().toISOString(),
+    };
+    this.memory.ad_uploaded_campaigns.unshift(row);
+    if (this.connected && this.pool) {
+      const res = await this.pool.query(
+        `INSERT INTO ad_uploaded_campaigns
+         (brand_domain, campaign_name, channels, daily_budget_idr, headline, primary_text, cta, destination_url, short_url, media_url, media_mime, status, meta_payload)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb)
+         RETURNING id, created_at`,
+        [
+          ad.brand_domain,
+          ad.campaign_name,
+          ad.channels,
+          Number(ad.daily_budget_idr || 0),
+          ad.headline || "",
+          ad.primary_text || "",
+          ad.cta || "LEARN_MORE",
+          ad.destination_url || "",
+          ad.short_url || "",
+          ad.media_url,
+          ad.media_mime || "image/png",
+          ad.status || "queued_ready",
+          JSON.stringify(ad.meta_payload || {}),
+        ]
+      );
+      row.id = res.rows[0].id;
+      row.created_at = res.rows[0].created_at;
+    }
+    return row;
+  }
+
+  async listUploadedAdCampaigns(limit = 30) {
+    if (this.connected && this.pool) {
+      const res = await this.pool.query(
+        `SELECT * FROM ad_uploaded_campaigns ORDER BY id DESC LIMIT $1`,
+        [limit]
+      );
+      return res.rows;
+    }
+    return this.memory.ad_uploaded_campaigns.slice(0, limit);
   }
 
   async pingPostgres() {
